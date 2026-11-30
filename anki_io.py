@@ -429,6 +429,7 @@ def restore_from_anki_export(
     collection_media_dir=None,
     dest_dir="exported_jpgs",
     work_dir=None,
+    fallback_deck_name="",
 ):
     if not collection_media_dir:
         collection_media_dir = os.path.expanduser("~/Library/Application Support/Anki2/User 1/collection.media")
@@ -442,14 +443,14 @@ def restore_from_anki_export(
 
     ai_cache = load_ai_cache_from_dir(work_dir)
     guid_map_data = {
-        "deck_name": "",
+        "deck_name": (fallback_deck_name or "").strip(),
         "notetype_name": CANONICAL_MODEL_NAME,
         "is_restored_from_anki": True,
         "notes": {},
     }
     restored_summary_cards = []
 
-    col_idx = {"guid": 0, "notetype": 1, "deck": 2, "front": 3, "back": 4, "tags": 5}
+    col_idx = {"guid": 0, "notetype": 1, "deck": 2, "tags": -1}
     has_explicit_headers = False
 
     copied_count = 0
@@ -494,51 +495,80 @@ def restore_from_anki_export(
 
         if has_explicit_headers:
             meta_cols = {col_idx["guid"], col_idx["notetype"], col_idx["deck"]}
-            field_cols = [i for i in range(len(row)) if i not in meta_cols and i != col_idx.get("tags", -1)]
-            if len(field_cols) >= 2:
-                col_idx["front"], col_idx["back"] = field_cols[0], field_cols[1]
+            if col_idx["tags"] >= 0:
+                meta_cols.add(col_idx["tags"])
+            field_cols = [i for i in range(len(row)) if i not in meta_cols]
+        else:
+            # ヘッダなしTSVの標準列順: guid(0), notetype(1), deck(2), field1(3), field2(4), [field3(5)], [tags(last)]
+            field_cols = list(range(3, len(row)))
 
-        if len(row) <= max(col_idx["front"], col_idx["back"]):
+        if len(field_cols) < 2:
             continue
 
-        guid = row[col_idx["guid"]].strip()
+        guid = row[col_idx["guid"]].strip() if col_idx["guid"] < len(row) else ""
         notetype_val = row[col_idx["notetype"]].strip() if col_idx["notetype"] < len(row) else ""
         deck_val = row[col_idx["deck"]].strip() if col_idx["deck"] < len(row) else ""
-        field1 = row[col_idx["front"]].strip()
-        field2 = row[col_idx["back"]].strip()
-        tags_str = row[col_idx["tags"]].strip() if col_idx["tags"] < len(row) else ""
+        tags_str = row[col_idx["tags"]].strip() if (0 <= col_idx["tags"] < len(row)) else ""
 
-        if deck_val and not guid_map_data["deck_name"]:
+        if deck_val:
             guid_map_data["deck_name"] = deck_val
 
-        # A. 要約圧縮ダイナミックClozeモデルの自動判定（3フィールド: SortTitle / Front / Back 対応）
+        fields = [row[i].strip() for i in field_cols]
+        f0 = fields[0]
+        f1 = fields[1]
+        f2 = fields[2] if len(fields) >= 3 else ""
+
+        # A. 要約圧縮ダイナミックClozeモデルの自動判定（3F: SortTitle / Front / Back ＆ 旧2F両対応）
         is_dynamic_cloze = (
             notetype_val == DYNAMIC_CLOZE_MODEL_NAME
-            or "cloze-container" in field2
-            or "cloze-container" in field1
+            or "Medical Dynamic Cloze" in notetype_val
+            or "cloze-container" in f0
+            or "cloze-container" in f1
         )
-        if is_dynamic_cloze and not re.search(r'[ab]\.(?:jpg|jpeg|png)', field1, re.IGNORECASE):
-            body_raw = field2 if ("cloze-container" in field2 or len(field2) > len(field1)) else field1
-            title_raw = field1 if body_raw == field2 else ""
-            clean_body = strip_embedded_style(body_raw)
-            if not title_raw:
-                m_q = re.search(r'<div\s+class=["\']question-box["\'][^>]*>(.*?)</div>', clean_body, flags=re.DOTALL | re.IGNORECASE)
-                title_raw = re.sub(r'<[^>]+>', '', m_q.group(1)).strip() if m_q else f"Chapter {restored_summary_count + 1}"
+        has_slide_img = bool(re.search(r'[ab]\.(?:jpg|jpeg|png)', f0 + " " + f1, re.IGNORECASE))
 
-            # 3フィールド形式の場合は row の次の列に Back が入る
+        if is_dynamic_cloze and not has_slide_img:
+            # 3Fモデル判定: f0 が SortTitle、f1 が Front (cloze-container あり)、f2 が Back
+            if "cloze-container" in f1 or (f2 and len(f1) > len(f0)):
+                sort_title_raw = f0
+                front_body_raw = f1
+                back_full_raw = f2
+            else:
+                # 旧2Fモデル互換
+                sort_title_raw = f0 if len(f0) < len(f1) else ""
+                front_body_raw = f1 if sort_title_raw == f0 else f0
+                back_full_raw = ""
+
+            clean_front = strip_embedded_style(front_body_raw)
+
+            # チャプター番号とタイトルの復元
+            ch_num = restored_summary_count + 1
+            m_s = re.search(r'\bs\.(\d+)\s+(.*)$', sort_title_raw)
+            if m_s:
+                ch_num = int(m_s.group(1))
+                clean_title = m_s.group(2).strip()
+            elif sort_title_raw:
+                clean_title = sort_title_raw
+            else:
+                m_q = re.search(r'<div\s+class=["\']question-box["\'][^>]*>(.*?)</div>', clean_front, flags=re.DOTALL | re.IGNORECASE)
+                clean_title = re.sub(r'<[^>]+>', '', m_q.group(1)).strip() if m_q else f"Chapter {ch_num}"
+
+            # Back フィールドから補足解説 (.ai-container) のみを抽出
             back_extra_extracted = ""
-            if len(row) > col_idx["back"] + 1 and col_idx["back"] + 1 != col_idx.get("tags", -1):
-                full_back_col = strip_embedded_style(row[col_idx["back"] + 1].strip())
-                m_ai = re.search(r'<div\s+class=["\']ai-container["\']>(.*)</div>\s*$', full_back_col, flags=re.DOTALL | re.IGNORECASE)
+            if back_full_raw:
+                clean_back = strip_embedded_style(back_full_raw)
+                if '<hr id="answer">' in clean_back:
+                    clean_back = clean_back.split('<hr id="answer">', 1)[1].strip()
+                m_ai = re.search(r'<div\s+class=["\']ai-container["\']>(.*)</div>\s*$', clean_back, flags=re.DOTALL | re.IGNORECASE)
                 if m_ai:
                     back_extra_extracted = m_ai.group(1).strip()
 
             restored_summary_count += 1
             restored_summary_cards.append({
                 "guid": guid,
-                "chapter_idx": restored_summary_count,
-                "title": title_raw,
-                "html": clean_body,
+                "chapter_idx": ch_num,
+                "title": clean_title,
+                "html": clean_front,
                 "back_extra": back_extra_extracted,
                 "is_suspended": False,
                 "tags": tags_str.split() if tags_str else [],
@@ -546,7 +576,7 @@ def restore_from_anki_export(
             continue
 
         # B. 既存のスライドモデル (Medical AI Slide Model) の復元
-        front_html, back_html = field1, field2
+        front_html, back_html = f0, f1
         all_imgs = re.findall(r'<img\s+[^>]*src=["\']([^"\']+)["\']', front_html + " " + back_html, flags=re.IGNORECASE)
         for img_fn in set(all_imgs):
             src_p = os.path.join(collection_media_dir, img_fn)
@@ -584,6 +614,11 @@ def restore_from_anki_export(
             restored_ai_count += 1
         else:
             ai_cache.pop(b_img, None)
+
+    # チャプター番号順に正規化して連番再割り当て
+    restored_summary_cards.sort(key=lambda c: c.get("chapter_idx", 999))
+    for i, c in enumerate(restored_summary_cards, 1):
+        c["chapter_idx"] = i
 
     save_ai_cache_to_dir(ai_cache, work_dir)
     save_guid_map_to_dir(guid_map_data, work_dir)
@@ -639,11 +674,14 @@ def extract_pdf_pages(
     work_dir=None,
     preserve_existing=True,
     deck_name="",
+    tile_cols=1,
+    tile_rows=1,
+    tile_order="row_first",
 ):
     os.makedirs(dest_dir, exist_ok=True)
     poppler_bin = get_poppler_path()
 
-    # 既存データのバックアップ辞書（ページ番号 -> 既存データ）を構築
+    # 既存データのバックアップ辞書（スライド連番 -> 既存データ）を構築
     old_gm = load_guid_map_from_dir(work_dir) if preserve_existing else {"notes": {}}
     old_notes = old_gm.get("notes", {})
     old_ai = load_ai_cache_from_dir(work_dir) if preserve_existing else {}
@@ -667,8 +705,18 @@ def extract_pdf_pages(
     is_pair = bool(masked_pdf and os.path.exists(masked_pdf))
     timestamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
 
+    cols = max(1, int(tile_cols))
+    rows = max(1, int(tile_rows))
+
+    # 走査順序の生成（row_first: 左上から右へ / col_first: 左上から下へ）
+    if tile_order == "col_first":
+        grid_coords = [(r, c) for c in range(cols) for r in range(rows)]
+    else:
+        grid_coords = [(r, c) for r in range(rows) for c in range(cols)]
+
     new_notes = {}
     migrated_ai_count = 0
+    slide_seq = 0
 
     for p in page_list:
         img_b = convert_from_path(unmasked_pdf, first_page=p, last_page=p, dpi=dpi, poppler_path=poppler_bin, userpw=password)[0]
@@ -677,37 +725,53 @@ def extract_pdf_pages(
         else:
             img_a = img_b.copy()
 
-        for img, suffix in [(img_a, "a"), (img_b, "b")]:
-            w, h = img.size
-            if max(w, h) > MAX_IMAGE_LENGTH:
-                ratio = MAX_IMAGE_LENGTH / max(w, h)
-                img = img.resize((int(w * ratio), int(h * ratio)), Image.LANCZOS)
-            out_name = os.path.join(dest_dir, f"{timestamp}_{p:03d}{suffix}.jpg")
-            img.save(out_name, "JPEG", quality=88)
+        tile_w = img_b.width // cols
+        tile_h = img_b.height // rows
 
-        f_fn = f"{timestamp}_{p:03d}a.jpg"
-        b_fn = f"{timestamp}_{p:03d}b.jpg"
+        for r, c in grid_coords:
+            slide_seq += 1
+            if rows == 1 and cols == 1:
+                crop_a = img_a
+                crop_b = img_b
+            else:
+                left = c * tile_w
+                upper = r * tile_h
+                right = (c + 1) * tile_w if c < cols - 1 else img_b.width
+                lower = (r + 1) * tile_h if r < rows - 1 else img_b.height
+                crop_a = img_a.crop((left, upper, right, lower))
+                crop_b = img_b.crop((left, upper, right, lower))
 
-        if preserve_existing and p in page_to_old_note:
-            old_m = page_to_old_note[p]
-            new_notes[b_fn] = {
-                "guid": old_m.get("guid"),
-                "f_img": f_fn,
-                "b_img": b_fn,
-                "is_suspended": old_m.get("is_suspended", False),
-                "tags": old_m.get("tags", []),
-            }
-        else:
-            new_notes[b_fn] = {
-                "f_img": f_fn,
-                "b_img": b_fn,
-                "is_suspended": False,
-                "tags": [],
-            }
+            for img, suffix in [(crop_a, "a"), (crop_b, "b")]:
+                w, h = img.size
+                if max(w, h) > MAX_IMAGE_LENGTH:
+                    ratio = MAX_IMAGE_LENGTH / max(w, h)
+                    img = img.resize((int(w * ratio), int(h * ratio)), Image.LANCZOS)
+                out_name = os.path.join(dest_dir, f"{timestamp}_{slide_seq:03d}{suffix}.jpg")
+                img.save(out_name, "JPEG", quality=88)
 
-        if preserve_existing and p in page_to_old_ai:
-            old_ai[b_fn] = page_to_old_ai[p]
-            migrated_ai_count += 1
+            f_fn = f"{timestamp}_{slide_seq:03d}a.jpg"
+            b_fn = f"{timestamp}_{slide_seq:03d}b.jpg"
+
+            if preserve_existing and slide_seq in page_to_old_note:
+                old_m = page_to_old_note[slide_seq]
+                new_notes[b_fn] = {
+                    "guid": old_m.get("guid"),
+                    "f_img": f_fn,
+                    "b_img": b_fn,
+                    "is_suspended": old_m.get("is_suspended", False),
+                    "tags": old_m.get("tags", []),
+                }
+            else:
+                new_notes[b_fn] = {
+                    "f_img": f_fn,
+                    "b_img": b_fn,
+                    "is_suspended": False,
+                    "tags": [],
+                }
+
+            if preserve_existing and slide_seq in page_to_old_ai:
+                old_ai[b_fn] = page_to_old_ai[slide_seq]
+                migrated_ai_count += 1
 
     if preserve_existing:
         merged_gm = dict(old_gm)
@@ -720,7 +784,7 @@ def extract_pdf_pages(
         save_ai_cache_to_dir({}, work_dir)
         save_summary_cloze_to_dir([], work_dir, deck_name=deck_name)
 
-    return timestamp, len(page_list), migrated_ai_count
+    return timestamp, slide_seq, migrated_ai_count
 
 
 def build_apkg(dest_dir, deck_name, group_title, ai_cache=None, output_dir=None, work_dir=None, summary_cards=None):

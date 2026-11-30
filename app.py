@@ -327,6 +327,35 @@ tab_extract, tab_ai_inspect, tab_summary_cloze, tab_build = st.tabs([
 with tab_extract:
     st.subheader("PDFファイルの指定とJPEG書き出し")
 
+    # --------------------------------------------------------------------------
+    # 分割スライド設定（1ページに複数スライドが並ぶ配布資料用）
+    # --------------------------------------------------------------------------
+    split_mode = st.radio(
+        "スライド配列（分割設定）",
+        ["通常（1ページ = 1スライド）", "分割スライド（1ページに複数スライド配列）"],
+        horizontal=True,
+        key="slide_split_mode_radio",
+    )
+    is_split_slides = split_mode.startswith("分割スライド")
+
+    split_order = "row_first"
+    split_cols = 1
+    split_rows = 1
+    if is_split_slides:
+        sp_c1, sp_c2, sp_c3 = st.columns([2.4, 1, 1])
+        with sp_c1:
+            split_order_label = st.radio(
+                "切り出し順序",
+                ["横優先（左上から右へ）", "縦優先（左上から下へ）"],
+                horizontal=True,
+                key="slide_split_order_radio",
+            )
+            split_order = "row_first" if split_order_label.startswith("横優先") else "col_first"
+        with sp_c2:
+            split_cols = int(st.number_input("横 [列]", min_value=1, max_value=10, value=3, step=1, key="slide_split_cols"))
+        with sp_c3:
+            split_rows = int(st.number_input("縦 [行]", min_value=1, max_value=10, value=2, step=1, key="slide_split_rows"))
+
     mode = st.radio("Cloze準備の形式", ["事前Cloze済み (Masked PDFあり)", "事後Cloze作成 (Unmaskedのみから生成)"])
 
     masked_pdf = None
@@ -455,6 +484,9 @@ with tab_extract:
                         work_dir=get_active_work_dir(),
                         preserve_existing=preserve_existing_opt,
                         deck_name=active_deck_name,
+                        tile_cols=split_cols if is_split_slides else 1,
+                        tile_rows=split_rows if is_split_slides else 1,
+                        tile_order=split_order,
                     )
                     st.session_state.selected_batch_slides = set()
                     if not preserve_existing_opt:
@@ -465,7 +497,7 @@ with tab_extract:
                         if preserve_existing_opt else
                         "（既存のAI解説・GUID・要約Clozeを新規リセットしました）"
                     )
-                    st.success(f"完了: {cnt} ページ分の画像を書き出しました。{mig_msg}")
+                    st.success(f"完了: {cnt} 枚分のスライド画像を書き出しました。{mig_msg}")
                     st.rerun()
 
     with col_btn2:
@@ -491,6 +523,9 @@ with tab_extract:
             chosen_txt = choose_file_dialog("Ankiノート書き出し (.txt) を選択", default_dir=st.session_state.get("base_folder_val"))
             if chosen_txt:
                 st.session_state.anki_txt_path_val = chosen_txt
+                parent_txt_dir = os.path.dirname(chosen_txt)
+                if parent_txt_dir and os.path.isdir(parent_txt_dir):
+                    apply_folder_to_state(parent_txt_dir)
                 st.rerun()
     with col_r1:
         anki_txt_path = st.text_input("Ankiエクスポート (.txt) パス", key="anki_txt_path_val")
@@ -505,15 +540,19 @@ with tab_extract:
             return
 
         txt_dir = os.path.dirname(txt_p)
-        if not get_active_work_dir() and txt_dir and os.path.isdir(txt_dir):
-            safe_set_state("base_folder_val", txt_dir)
+        if txt_dir and os.path.isdir(txt_dir):
+            apply_folder_to_state(txt_dir)
+
+        target_work_dir = txt_dir if (txt_dir and os.path.isdir(txt_dir)) else get_active_work_dir()
+        fallback_deck = st.session_state.get("deck_name_val", "").strip()
 
         try:
             res = restore_from_anki_export(
                 txt_p,
                 med_d if med_d else None,
                 DEST_DIR,
-                work_dir=get_active_work_dir() or txt_dir,
+                work_dir=target_work_dir,
+                fallback_deck_name=fallback_deck,
             )
             st.cache_data.clear()
             st.session_state.slide_idx = 0
