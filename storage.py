@@ -260,15 +260,21 @@ def get_summary_cloze_filepath(work_dir=None, deck_name=""):
                     pass
             elif os.path.exists(legacy_cloud_p):
                 try:
-                    shutil.copy2(legacy_cloud_p, mirror_p)
-                    _atomic_write_json(cloud_p, json.load(open(legacy_cloud_p, "r", encoding="utf-8")), retries=1)
+                    with open(legacy_cloud_p, "r", encoding="utf-8") as f:
+                        leg_data = json.load(f)
+                    if isinstance(leg_data, list) and leg_data:
+                        _atomic_write_json(mirror_p, leg_data, retries=1)
+                        _atomic_write_json(cloud_p, leg_data, retries=1)
                 except Exception:
                     pass
         return mirror_p
 
     if not os.path.exists(cloud_p) and os.path.exists(legacy_cloud_p):
         try:
-            shutil.copy2(legacy_cloud_p, cloud_p)
+            with open(legacy_cloud_p, "r", encoding="utf-8") as f:
+                leg_data = json.load(f)
+            if isinstance(leg_data, list) and leg_data:
+                _atomic_write_json(cloud_p, leg_data, retries=1)
         except Exception:
             pass
     return cloud_p
@@ -292,7 +298,21 @@ def save_summary_cloze_to_dir(cards_list, work_dir=None, deck_name=""):
     prefix = sanitize_deck_filename_prefix(deck_name)
     filename = f"{prefix}_summary_cloze.json"
     cloud_p = os.path.join(target_dir, filename)
-    mirror_p = get_summary_cloze_filepath(work_dir, deck_name)
+    mirror_p = (
+        os.path.join(_get_local_mirror_dir(target_dir), filename)
+        if _is_cloud_storage_path(target_dir)
+        else cloud_p
+    )
+
+    if not cards_list:
+        for p in {mirror_p, cloud_p}:
+            if os.path.exists(p):
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
+        return None
+
     _write_json_with_mirror(cloud_p, mirror_p, cards_list)
     return mirror_p
 
