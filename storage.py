@@ -243,53 +243,39 @@ def sanitize_deck_filename_prefix(deck_name):
 
 
 def get_summary_cloze_filepath(work_dir=None, deck_name=""):
+    """保存先パスを返す（副作用としてのファイルコピー・作成は一切行わない）"""
     target_dir = resolve_meta_dir(work_dir)
     prefix = sanitize_deck_filename_prefix(deck_name)
     filename = f"{prefix}_summary_cloze.json"
     cloud_p = os.path.join(target_dir, filename)
-    legacy_cloud_p = os.path.join(target_dir, "summary_cloze_cache.json")
-
     if _is_cloud_storage_path(target_dir):
-        mirror_dir = _get_local_mirror_dir(target_dir)
-        mirror_p = os.path.join(mirror_dir, filename)
-        if not os.path.exists(mirror_p):
-            if os.path.exists(cloud_p):
-                try:
-                    shutil.copy2(cloud_p, mirror_p)
-                except Exception:
-                    pass
-            elif os.path.exists(legacy_cloud_p):
-                try:
-                    with open(legacy_cloud_p, "r", encoding="utf-8") as f:
-                        leg_data = json.load(f)
-                    if isinstance(leg_data, list) and leg_data:
-                        _atomic_write_json(mirror_p, leg_data, retries=1)
-                        _atomic_write_json(cloud_p, leg_data, retries=1)
-                except Exception:
-                    pass
-        return mirror_p
-
-    if not os.path.exists(cloud_p) and os.path.exists(legacy_cloud_p):
-        try:
-            with open(legacy_cloud_p, "r", encoding="utf-8") as f:
-                leg_data = json.load(f)
-            if isinstance(leg_data, list) and leg_data:
-                _atomic_write_json(cloud_p, leg_data, retries=1)
-        except Exception:
-            pass
+        return os.path.join(_get_local_mirror_dir(target_dir), filename)
     return cloud_p
 
 
 def load_summary_cloze_from_dir(work_dir=None, deck_name=""):
-    p = get_summary_cloze_filepath(work_dir, deck_name)
-    if os.path.exists(p):
-        try:
-            with open(p, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            if isinstance(data, list):
-                return data
-        except Exception:
-            pass
+    target_dir = resolve_meta_dir(work_dir)
+    prefix = sanitize_deck_filename_prefix(deck_name)
+    filename = f"{prefix}_summary_cloze.json"
+    cloud_p = os.path.join(target_dir, filename)
+    mirror_p = (
+        os.path.join(_get_local_mirror_dir(target_dir), filename)
+        if _is_cloud_storage_path(target_dir)
+        else cloud_p
+    )
+
+    # ローカルミラー ➔ OneDrive上のデッキ名付きJSON の順でのみ読み込む（旧 summary_cloze_cache.json は自動復活させない）
+    for p in (mirror_p, cloud_p):
+        if os.path.exists(p):
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, list):
+                    if data and p == cloud_p and mirror_p != cloud_p:
+                        _atomic_write_json(mirror_p, data, retries=1)
+                    return data
+            except Exception:
+                pass
     return []
 
 
@@ -303,9 +289,15 @@ def save_summary_cloze_to_dir(cards_list, work_dir=None, deck_name=""):
         if _is_cloud_storage_path(target_dir)
         else cloud_p
     )
+    legacy_cloud_p = os.path.join(target_dir, "summary_cloze_cache.json")
+    legacy_mirror_p = (
+        os.path.join(_get_local_mirror_dir(target_dir), "summary_cloze_cache.json")
+        if _is_cloud_storage_path(target_dir)
+        else legacy_cloud_p
+    )
 
     if not cards_list:
-        for p in {mirror_p, cloud_p}:
+        for p in {mirror_p, cloud_p, legacy_mirror_p, legacy_cloud_p}:
             if os.path.exists(p):
                 try:
                     os.remove(p)
@@ -315,7 +307,6 @@ def save_summary_cloze_to_dir(cards_list, work_dir=None, deck_name=""):
 
     _write_json_with_mirror(cloud_p, mirror_p, cards_list)
     return mirror_p
-
 
 def get_prompt_store():
     if os.path.exists(PROMPTS_FILE):

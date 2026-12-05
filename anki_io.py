@@ -780,9 +780,12 @@ def extract_pdf_pages(
         if migrated_ai_count > 0:
             save_ai_cache_to_dir(old_ai, work_dir)
     else:
+        prev_gm = load_guid_map_from_dir(work_dir)
+        prev_deck = (prev_gm.get("deck_name") or "").strip()
         save_guid_map_to_dir({"notes": new_notes}, work_dir)
         save_ai_cache_to_dir({}, work_dir)
-        save_summary_cloze_to_dir([], work_dir, deck_name=deck_name)
+        for d_target in {deck_name, prev_deck, ""}:
+            save_summary_cloze_to_dir([], work_dir, deck_name=d_target)
 
     return timestamp, slide_seq, migrated_ai_count
 
