@@ -48,9 +48,10 @@ SVG_OVERLAY_REQUIREMENTS = r"""【SVGオーバーレイ図示の要件（最上�
 0. スライド画像のSVGオーバーレイ図示:
    画像内の重要な解剖学的指標、病変部位、画像所見、病理組織学的特徴を視覚的にポインティングするため、解説の冒頭（<div class="ai-title">の前）に以下の構造でSVGオーバーレイラッパーを出力すること。
 - **アスペクト比と座標計算の厳守**:
-  - 画像の実寸比率から \( H = \text{round}(1000 \times \text{高さ} / \text{幅}) \) を算出し、`viewBox="0 0 1000 H"` に設定すること（`preserveAspectRatio="none"` は絶対禁止）。
+  - 画像の実寸比率から \( H = \text{round}(1000 \times \text{高さ} / \text{幅}) \) を算出し、`viewBox="0 0 1000 H"` に設定すること（`preserveAspectRatio="none"` は絶対禁止。縦長 759x1099 の場合は H=1448）。
   - Y座標が1000基準にズレるのを防ぐため、各図形タグ（`<circle>`, `<ellipse>`, `<rect>`, `<line>`）の直前に必ず `<!-- [1] Target: X=78%, Y=25% -> cx=780, cy=H*0.25=188 -->` の形式で掛け算コメントを記述してから座標を指定すること。
-- **インラインスタイルの徹底（`<defs><style>` 禁止）**:
+- **Anki `reviewer.css`（`max-height: 95vh`）による縦潰れ防止とインラインスタイルの徹底（`<defs><style>` 禁止）**:
+  - Ankiの `reviewer.css` にある `img { max-height: 95vh; }` で縦長画像が潰れるのを防ぐため、`<img>` には必ず `width: 100% !important; height: auto !important; max-width: 100% !important; max-height: none !important;` を指定すること。
   - AnkiのWebViewで複数枚のSVGを表示した際にスタイルが消失・競合するのを防ぐため、**`<defs>` や `<style>` タグはSVG内に一切書かず**、すべての `<text>` タグに直接 `style="font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Kaku Gothic ProN', sans-serif; font-size: 16px; font-weight: 800; paint-order: stroke; stroke: #000000; stroke-width: 4.5px; stroke-linecap: round; stroke-linejoin: round;"` をインライン記述すること（補足行は `font-size: 13.5px; font-weight: 700;`）。
 - **視覚デザインとUI**:
   - 部位ごとに鮮やかな色（`#ffea00`, `#00e5ff`, `#ff6e40`, `#ff4081`, `#69f0ae` 等）を使い分け、`[1]`, `[2]`, `[3]...` と番号付きの簡潔なラベルを付けること。
@@ -66,8 +67,8 @@ SVG_OVERLAY_REQUIREMENTS = r"""【SVGオーバーレイ図示の要件（最上�
        .svg-overlay-wrap:hover .svg-toggle-btn { opacity: 0.85; }
        .svg-overlay-wrap .svg-toggle-btn:hover { opacity: 1 !important; }
      </style>
-     <img src="SLIDE_IMAGE.jpg" style="width: 100%; height: auto; display: block; margin: 0; padding: 0;">
-     <button class="svg-toggle-btn" onclick="const s=this.nextElementSibling; s.style.display=s.style.display==='none'?'block':'none';" style="position: absolute; top: 8px; right: 8px; z-index: 10; padding: 4px 10px; font-size: 12px; line-height: 1.2; font-family: monospace; background: rgba(0,0,0,0.75); color: #fff; border: 1px solid #888; border-radius: 4px; cursor: pointer;">
+     <img src="SLIDE_IMAGE.jpg" style="width: 100% !important; height: auto !important; max-width: 100% !important; max-height: none !important; display: block; margin: 0; padding: 0;">
+     <button class="svg-toggle-btn" onclick="const s=this.parentElement.querySelector('svg'); s.style.display=s.style.display==='none'?'block':'none';" style="position: absolute; top: 8px; right: 8px; z-index: 10; padding: 4px 10px; font-size: 12px; line-height: 1.2; font-family: monospace; background: rgba(0,0,0,0.75); color: #fff; border: 1px solid #888; border-radius: 4px; cursor: pointer;">
        Toggle
      </button>
      <svg viewBox="0 0 1000 750" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;">
