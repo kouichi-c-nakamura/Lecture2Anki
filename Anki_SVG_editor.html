@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Anki専用 JPG × SVG Overlay Editor</title>
+  <title>Anki専用 JPG × SVG Overlay Editor (Import対応)</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -36,17 +36,17 @@
       border-radius: 6px;
       border: 1px solid #334155;
     }
-    button, input[type="number"], input[type="text"], select {
+    button, input[type="number"], input[type="text"], select, textarea {
       font-family: inherit;
-      font-size: 12.5px;
+      font-size: 12px;
       border-radius: 5px;
       border: 1px solid #475569;
       background: #1e293b;
       color: #f1f5f9;
-      padding: 5px 9px;
+      padding: 5px 8px;
       cursor: pointer;
     }
-    input[type="number"], input[type="text"], select { cursor: text; }
+    input[type="number"], input[type="text"], select, textarea { cursor: text; }
     button:hover { background: #334155; }
     button.active {
       background: #2563eb;
@@ -56,26 +56,17 @@
     }
     button.danger:hover { background: #991b1b; border-color: #ef4444; }
     input[type="color"] {
-      width: 30px;
-      height: 26px;
-      padding: 0;
-      border: 1px solid #475569;
-      border-radius: 5px;
-      background: transparent;
-      cursor: pointer;
+      width: 28px; height: 24px; padding: 0;
+      border: 1px solid #475569; border-radius: 5px; background: transparent; cursor: pointer;
     }
     .swatch {
-      width: 18px;
-      height: 18px;
-      border-radius: 4px;
-      border: 1px solid rgba(255,255,255,0.35);
-      padding: 0;
-      cursor: pointer;
+      width: 18px; height: 18px; border-radius: 4px;
+      border: 1px solid rgba(255,255,255,0.35); padding: 0; cursor: pointer;
     }
     .main {
       flex: 1;
       display: grid;
-      grid-template-columns: 1fr 370px;
+      grid-template-columns: 1fr 390px;
       min-height: 0;
     }
     .workspace {
@@ -92,7 +83,7 @@
       display: inline-block;
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
       border: 1px solid #475569;
-      background: #ffffff;
+      background: #111827;
       line-height: 0;
     }
     .stage-wrap img {
@@ -116,7 +107,7 @@
       overflow-y: auto;
       padding: 12px;
       gap: 10px;
-      font-size: 12.5px;
+      font-size: 12px;
     }
     .panel {
       background: #0f172a;
@@ -139,7 +130,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 6px;
     }
     .row label { color: #cbd5e1; white-space: nowrap; }
     .row input[type="text"], .row input[type="number"], .row select {
@@ -147,40 +138,42 @@
       min-width: 0;
     }
     .layer-list {
-      max-height: 130px;
+      max-height: 150px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 3px;
     }
     .layer-item {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      padding: 5px 8px;
+      gap: 6px;
+      padding: 4px 8px;
       border-radius: 5px;
       background: #1e293b;
       border: 1px solid transparent;
       cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    .layer-item.selected {
-      border-color: #3b82f6;
-      background: #172554;
+    .layer-item.selected { border-color: #3b82f6; background: #172554; }
+    .layer-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; border: 1px solid rgba(255,255,255,0.4); }
+    textarea.code-in {
+      width: 100%; min-height: 95px; resize: vertical;
+      background: #020617; color: #fde68a; border: 1px solid #334155;
+      border-radius: 6px; padding: 7px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10.5px; line-height: 1.4;
     }
     textarea.code-out {
-      width: 100%;
-      min-height: 190px;
-      resize: vertical;
-      background: #020617;
-      color: #a7f3d0;
-      border: 1px solid #334155;
-      border-radius: 6px;
-      padding: 8px;
+      width: 100%; min-height: 170px; resize: vertical;
+      background: #020617; color: #a7f3d0; border: 1px solid #334155;
+      border-radius: 6px; padding: 7px;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 11px;
-      line-height: 1.45;
+      font-size: 10.5px; line-height: 1.4;
     }
-    .hint { color: #94a3b8; font-size: 11px; line-height: 1.4; }
+    .hint { color: #94a3b8; font-size: 11px; line-height: 1.35; }
     .coord-badge {
       margin-left: auto;
       font-family: ui-monospace, monospace;
@@ -197,7 +190,7 @@
 </head>
 <body>
   <header>
-    <span class="brand">Anki JPG × SVG Overlay</span>
+    <span class="brand">Anki SVG Overlay Fixer</span>
 
     <label style="cursor:pointer; background:#2563eb; color:#fff; padding:5px 10px; border-radius:5px; font-weight:600;">
       JPGを開く
@@ -206,14 +199,14 @@
 
     <div class="tool-group" id="toolGroup">
       <button type="button" data-tool="select" class="active">選択・移動</button>
-      <button type="button" data-tool="path">線/折れ線/曲線</button>
-      <button type="button" data-tool="rect">四角形</button>
+      <button type="button" data-tool="line">線 (Line)</button>
       <button type="button" data-tool="ellipse">楕円</button>
+      <button type="button" data-tool="circle">円</button>
+      <button type="button" data-tool="rect">四角</button>
       <button type="button" data-tool="text">テキスト</button>
     </div>
 
     <div class="tool-group">
-      <button type="button" id="finishPathBtn" title="描画中の線を確定">線確定 (Enter)</button>
       <button type="button" id="undoBtn">戻す</button>
       <button type="button" id="deleteBtn" class="danger">削除</button>
     </div>
@@ -221,15 +214,15 @@
     <div class="tool-group">
       <input type="color" id="colorPicker" value="#ffea00" />
       <button type="button" class="swatch" data-color="#ffea00" style="background:#ffea00;"></button>
-      <button type="button" class="swatch" data-color="#ff3b30" style="background:#ff3b30;"></button>
-      <button type="button" class="swatch" data-color="#38bdf8" style="background:#38bdf8;"></button>
-      <button type="button" class="swatch" data-color="#22c55e" style="background:#22c55e;"></button>
-      <button type="button" class="swatch" data-color="#ffffff" style="background:#ffffff;"></button>
+      <button type="button" class="swatch" data-color="#00e5ff" style="background:#00e5ff;"></button>
+      <button type="button" class="swatch" data-color="#ff4081" style="background:#ff4081;"></button>
+      <button type="button" class="swatch" data-color="#ff6e40" style="background:#ff6e40;"></button>
+      <button type="button" class="swatch" data-color="#69f0ae" style="background:#69f0ae;"></button>
     </div>
 
     <div class="tool-group">
       <button type="button" id="zoomOutBtn">-</button>
-      <span id="zoomLabel" style="padding:0 4px; font-size:12px;">100%</span>
+      <span id="zoomLabel" style="padding:0 4px; font-size:12px;">80%</span>
       <button type="button" id="zoomInBtn">+</button>
     </div>
 
@@ -240,9 +233,8 @@
     <div class="workspace" id="workspace">
       <div class="stage-wrap" id="stageWrap">
         <img id="bgImage" src="" alt="" style="display:none;" />
-        <svg id="overlaySvg" class="overlay-svg" viewBox="0 0 1000 1000" xmlns="http://www.w3.org/2000/svg">
+        <svg id="overlaySvg" class="overlay-svg" viewBox="0 0 1000 750" xmlns="http://www.w3.org/2000/svg">
           <g id="shapesLayer"></g>
-          <g id="draftLayer"></g>
           <g id="handlesLayer"></g>
         </svg>
       </div>
@@ -250,75 +242,60 @@
 
     <aside class="sidebar">
       <div class="panel">
+        <div class="panel-title"><span>1. AI生成 HTML / SVG を読み込み</span></div>
+        <textarea class="code-in" id="importInput" placeholder="<div class=&quot;svg-overlay-wrap&quot;>...</div> または <svg>...</svg> を貼り付け"></textarea>
+        <div class="row">
+          <button type="button" id="parseBtn" class="active" style="flex:1;">読み込んでドラッグ編集</button>
+          <button type="button" id="clearAllBtn" class="danger">全消去</button>
+        </div>
+        <div id="importStatus" class="hint">SVG内の ellipse / circle / rect / line / text / path を自動抽出します。</div>
+      </div>
+
+      <div class="panel">
         <div class="panel-title">
-          <span>Anki 座標系（幅 1000 固定）</span>
-          <span id="vbText" style="color:#fde047; font-family:ui-monospace, monospace;">0 0 1000 1000</span>
+          <span>2. 座標系（幅 1000 固定）</span>
+          <span id="vbText" style="color:#fde047; font-family:ui-monospace, monospace;">0 0 1000 750</span>
         </div>
         <div class="row">
-          <label>元画像名</label>
+          <label>画像ファイル名</label>
           <input type="text" id="imgFilename" value="image.jpg" />
         </div>
         <div class="row">
-          <label>実寸 W × H</label>
-          <input type="number" id="natW" value="759" min="1" />
-          <input type="number" id="natH" value="1099" min="1" />
-        </div>
-        <div class="hint">
-          <code>H = round(1000 × H_px / W)</code> を自動計算します。Anki 出力時は <code>max-height: none !important;</code> を付与し、縦長画像の圧縮を防ぎます。
+          <label>viewBox 高さ H</label>
+          <input type="number" id="vbHInput" value="750" min="100" max="5000" />
         </div>
       </div>
 
       <div class="panel">
-        <div class="panel-title"><span>スタイル・色設定</span></div>
+        <div class="panel-title"><span>3. 選択中アイテムの調整</span></div>
         <div class="row">
           <label>色 (HEX)</label>
           <input type="text" id="colorHex" value="#ffea00" />
-        </div>
-        <div class="row">
           <label>線幅</label>
-          <input type="number" id="strokeWidth" value="4" min="1" max="30" step="0.5" />
-          <label>破線</label>
-          <select id="dashStyle">
-            <option value="none">実線</option>
-            <option value="8,4" selected>破線 (8,4)</option>
-            <option value="3,5">点線 (3,5)</option>
-          </select>
+          <input type="number" id="strokeWidth" value="3.5" min="0.5" max="30" step="0.5" />
         </div>
         <div class="row">
+          <label>破線</label>
+          <input type="text" id="dashStyle" value="none" placeholder="none または 7,4" />
           <label>塗り</label>
           <select id="fillMode">
-            <option value="none">なし</option>
-            <option value="translucent">半透明 (0.2)</option>
+            <option value="none">none</option>
+            <option value="translucent">半透明</option>
           </select>
         </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-title"><span>テキスト（黒縁取りインライン）</span></div>
         <div class="row">
-          <label>文言</label>
-          <input type="text" id="textContent" placeholder="ラベルを入力" />
+          <label>テキスト</label>
+          <input type="text" id="textContent" placeholder="ラベル文言" />
         </div>
         <div class="row">
           <label>サイズ</label>
-          <input type="number" id="fontSize" value="28" min="10" max="120" step="1" />
-          <label>太字</label>
-          <select id="fontWeight">
-            <option value="bold" selected>Bold</option>
-            <option value="normal">Normal</option>
+          <input type="number" id="fontSize" value="15.5" min="8" max="120" step="0.5" />
+          <label>位置揃え</label>
+          <select id="textAnchor">
+            <option value="start">start (左)</option>
+            <option value="middle">middle (中)</option>
+            <option value="end">end (右)</option>
           </select>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-title"><span>パス形状</span></div>
-        <div class="row">
-          <label>補間</label>
-          <select id="pathCurveMode">
-            <option value="polyline">折れ線 (L)</option>
-            <option value="quadratic">曲線 (Q 制御点)</option>
-          </select>
-          <button type="button" id="addMidpointBtn">中点追加</button>
         </div>
       </div>
 
@@ -328,27 +305,26 @@
       </div>
 
       <div class="panel">
-        <div class="panel-title">
-          <span>Anki 貼り付け用 HTML（Toggle付き）</span>
-        </div>
+        <div class="panel-title"><span>4. 修正済み Anki HTML 出力</span></div>
         <textarea class="code-out" id="codeOut" readonly></textarea>
-        <button type="button" id="copyBtn" class="active">Anki HTMLをコピー</button>
+        <button type="button" id="copyBtn" class="active">修正済み HTML をコピー</button>
       </div>
     </aside>
   </div>
 
   <script>
     (() => {
+      const NS = 'http://www.w3.org/2000/svg';
+      const DEFAULT_TEXT_STYLE = "font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif; font-weight: 800; paint-order: stroke; stroke: #000000; stroke-width: 4.5px; stroke-linecap: round; stroke-linejoin: round;";
+
       const state = {
         tool: 'select',
-        natW: 759,
-        natH: 1099,
-        vbH: 1448,
-        zoom: 0.6,
+        vbW: 1000,
+        vbH: 750,
+        zoom: 0.8,
         imgSrc: '',
         items: [],
         selectedId: null,
-        draftPoints: [],
         dragInfo: null,
         history: []
       };
@@ -358,19 +334,18 @@
       const bgImage = $('bgImage');
       const overlaySvg = $('overlaySvg');
       const shapesLayer = $('shapesLayer');
-      const draftLayer = $('draftLayer');
       const handlesLayer = $('handlesLayer');
       const coordBadge = $('coordBadge');
 
       const uid = () => 'el_' + Math.random().toString(36).slice(2, 9);
-      const calcVbH = (w, h) => Math.round((1000 * h) / Math.max(1, w));
+      const num = (v, fallback = 0) => {
+        const n = parseFloat(v);
+        return Number.isFinite(n) ? n : fallback;
+      };
 
       function snapshot() {
-        state.history.push(JSON.stringify({
-          items: state.items,
-          selectedId: state.selectedId
-        }));
-        if (state.history.length > 40) state.history.shift();
+        state.history.push(JSON.stringify({ items: state.items, selectedId: state.selectedId, vbH: state.vbH }));
+        if (state.history.length > 50) state.history.shift();
       }
 
       function undo() {
@@ -378,107 +353,230 @@
         const prev = JSON.parse(state.history.pop());
         state.items = prev.items;
         state.selectedId = prev.selectedId;
+        if (prev.vbH) state.vbH = prev.vbH;
+        $('vbHInput').value = state.vbH;
         render();
       }
 
       function getSvgPoint(clientX, clientY) {
         const pt = overlaySvg.createSVGPoint();
-        pt.x = clientX;
-        pt.y = clientY;
+        pt.x = clientX; pt.y = clientY;
         const ctm = overlaySvg.getScreenCTM();
         if (!ctm) return { x: 0, y: 0 };
         const t = pt.matrixTransform(ctm.inverse());
         return { x: Math.round(t.x), y: Math.round(t.y) };
       }
 
-      function currentStyleDefaults() {
-        return {
-          color: $('colorHex').value.trim() || '#ffea00',
-          strokeWidth: parseFloat($('strokeWidth').value) || 4,
-          dash: $('dashStyle').value,
-          fillMode: $('fillMode').value
-        };
-      }
-
       function selectedItem() {
         return state.items.find((it) => it.id === state.selectedId) || null;
       }
 
-      function buildPathD(item) {
-        const pts = item.points || [];
-        if (!pts.length) return '';
-        if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
-        if (item.curveMode === 'quadratic' && pts.length === 3) {
-          return `M ${pts[0].x} ${pts[0].y} Q ${pts[1].x} ${pts[1].y} ${pts[2].x} ${pts[2].y}`;
-        }
-        return 'M ' + pts.map((p) => `${p.x} ${p.y}`).join(' L ');
+      function parseInlineStyle(styleStr) {
+        const out = {};
+        if (!styleStr) return out;
+        styleStr.split(';').forEach((pair) => {
+          const idx = pair.indexOf(':');
+          if (idx > 0) {
+            out[pair.slice(0, idx).trim().toLowerCase()] = pair.slice(idx + 1).trim();
+          }
+        });
+        return out;
       }
 
-      function pctComment(x, y) {
-        const px = ((x / 1000) * 100).toFixed(1);
+      function pctComment(label, x, y) {
+        const px = ((x / state.vbW) * 100).toFixed(1);
         const py = ((y / state.vbH) * 100).toFixed(1);
-        return `<!-- X:${px}% (${x}) Y:${py}% (${y} / H=${state.vbH}) -->`;
+        const ry = Math.round((py / 100) * state.vbH);
+        return `<!-- ${label}: X=${px}%, Y=${py}% -> x=${Math.round(x)}, y=${state.vbH}*${(py / 100).toFixed(3)}=${ry} -->`;
       }
 
-      function createSvgElement(item) {
-        const ns = 'http://www.w3.org/2000/svg';
-        if (item.type === 'path') {
-          const el = document.createElementNS(ns, 'path');
-          el.setAttribute('d', buildPathD(item));
+      // ---- AI HTML / SVG Parser ----
+      function importHtmlOrSvg(raw) {
+        if (!raw || !raw.trim()) {
+          $('importStatus').textContent = '貼り付け内容が空です。';
+          return;
+        }
+        const doc = new DOMParser().parseFromString(raw, 'text/html');
+        const svg = doc.querySelector('svg');
+        if (!svg) {
+          $('importStatus').textContent = '⚠️ <svg> タグが見つかりませんでした。';
+          return;
+        }
+
+        snapshot();
+
+        const img = doc.querySelector('img');
+        if (img && img.getAttribute('src')) {
+          $('imgFilename').value = img.getAttribute('src').trim();
+        }
+
+        const vb = svg.getAttribute('viewBox');
+        if (vb) {
+          const parts = vb.trim().split(/[\s,]+/).map(Number);
+          if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+            state.vbW = parts[2];
+            state.vbH = Math.round(parts[3]);
+            $('vbHInput').value = state.vbH;
+          }
+        }
+
+        const parsed = [];
+        const nodes = svg.querySelectorAll('ellipse, circle, rect, line, text, path');
+        nodes.forEach((el) => {
+          const tag = el.tagName.toLowerCase();
+          const st = parseInlineStyle(el.getAttribute('style') || '');
+          const stroke = el.getAttribute('stroke') || st['stroke'] || '';
+          const fill = el.getAttribute('fill') || st['fill'] || 'none';
+          const dash = el.getAttribute('stroke-dasharray') || st['stroke-dasharray'] || 'none';
+          const sw = num(el.getAttribute('stroke-width') || st['stroke-width'], 3.5);
+
+          if (tag === 'ellipse') {
+            parsed.push({
+              id: uid(), type: 'ellipse',
+              cx: num(el.getAttribute('cx')), cy: num(el.getAttribute('cy')),
+              rx: num(el.getAttribute('rx'), 20), ry: num(el.getAttribute('ry'), 20),
+              color: stroke && stroke !== 'none' ? stroke : (fill !== 'none' ? fill : '#ffea00'),
+              strokeWidth: sw, dash,
+              fillMode: (fill && fill !== 'none') ? 'translucent' : 'none'
+            });
+          } else if (tag === 'circle') {
+            parsed.push({
+              id: uid(), type: 'circle',
+              cx: num(el.getAttribute('cx')), cy: num(el.getAttribute('cy')),
+              r: num(el.getAttribute('r'), 16),
+              color: stroke && stroke !== 'none' ? stroke : (fill !== 'none' ? fill : '#ffea00'),
+              strokeWidth: sw, dash,
+              fillMode: (fill && fill !== 'none') ? 'translucent' : 'none'
+            });
+          } else if (tag === 'rect') {
+            const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
+            const w = num(el.getAttribute('width'), 40), h = num(el.getAttribute('height'), 30);
+            parsed.push({
+              id: uid(), type: 'rect',
+              x1: x, y1: y, x2: x + w, y2: y + h,
+              color: stroke && stroke !== 'none' ? stroke : (fill !== 'none' ? fill : '#ffea00'),
+              strokeWidth: sw, dash,
+              fillMode: (fill && fill !== 'none') ? 'translucent' : 'none'
+            });
+          } else if (tag === 'line') {
+            parsed.push({
+              id: uid(), type: 'line',
+              x1: num(el.getAttribute('x1')), y1: num(el.getAttribute('y1')),
+              x2: num(el.getAttribute('x2')), y2: num(el.getAttribute('y2')),
+              color: stroke || '#ffea00',
+              strokeWidth: sw, dash, fillMode: 'none'
+            });
+          } else if (tag === 'text') {
+            const fs = num(el.getAttribute('font-size') || st['font-size'], 15.5);
+            const fw = el.getAttribute('font-weight') || st['font-weight'] || '800';
+            const anchor = el.getAttribute('text-anchor') || st['text-anchor'] || 'start';
+            const mergedStyle = Object.assign(
+              {},
+              parseInlineStyle(DEFAULT_TEXT_STYLE),
+              st
+            );
+            const mergedStyleStr = Object.entries(mergedStyle).map(([k, v]) => `${k}: ${v}`).join('; ') + ';';
+            parsed.push({
+              id: uid(), type: 'text',
+              x: num(el.getAttribute('x')), y: num(el.getAttribute('y')),
+              text: el.textContent || '',
+              color: fill && fill !== 'none' ? fill : '#ffea00',
+              fontSize: fs,
+              fontWeight: fw,
+              textAnchor: anchor,
+              rawStyle: mergedStyleStr
+            });
+          } else if (tag === 'path') {
+            parsed.push({
+              id: uid(), type: 'path',
+              d: el.getAttribute('d') || '',
+              tx: 0, ty: 0,
+              color: stroke || '#ffea00',
+              strokeWidth: sw, dash, fillMode: 'none'
+            });
+          }
+        });
+
+        state.items = parsed;
+        state.selectedId = null;
+        $('importStatus').textContent = `✅ ${parsed.length} 個の要素を読み込みました（ドラッグして調整できます）`;
+        render();
+      }
+
+      function createSvgElement(it) {
+        if (it.type === 'ellipse') {
+          const el = document.createElementNS(NS, 'ellipse');
+          el.setAttribute('cx', Math.round(it.cx));
+          el.setAttribute('cy', Math.round(it.cy));
+          el.setAttribute('rx', Math.max(1, Math.round(it.rx)));
+          el.setAttribute('ry', Math.max(1, Math.round(it.ry)));
+          el.setAttribute('fill', it.fillMode === 'translucent' ? it.color : 'none');
+          if (it.fillMode === 'translucent') el.setAttribute('fill-opacity', '0.2');
+          el.setAttribute('stroke', it.color);
+          el.setAttribute('stroke-width', it.strokeWidth);
+          if (it.dash && it.dash !== 'none') el.setAttribute('stroke-dasharray', it.dash);
+          return el;
+        }
+        if (it.type === 'circle') {
+          const el = document.createElementNS(NS, 'circle');
+          el.setAttribute('cx', Math.round(it.cx));
+          el.setAttribute('cy', Math.round(it.cy));
+          el.setAttribute('r', Math.max(1, Math.round(it.r)));
+          el.setAttribute('fill', it.fillMode === 'translucent' ? it.color : 'none');
+          if (it.fillMode === 'translucent') el.setAttribute('fill-opacity', '0.2');
+          el.setAttribute('stroke', it.color);
+          el.setAttribute('stroke-width', it.strokeWidth);
+          if (it.dash && it.dash !== 'none') el.setAttribute('stroke-dasharray', it.dash);
+          return el;
+        }
+        if (it.type === 'rect') {
+          const el = document.createElementNS(NS, 'rect');
+          el.setAttribute('x', Math.round(Math.min(it.x1, it.x2)));
+          el.setAttribute('y', Math.round(Math.min(it.y1, it.y2)));
+          el.setAttribute('width', Math.max(1, Math.round(Math.abs(it.x2 - it.x1))));
+          el.setAttribute('height', Math.max(1, Math.round(Math.abs(it.y2 - it.y1))));
+          el.setAttribute('fill', it.fillMode === 'translucent' ? it.color : 'none');
+          if (it.fillMode === 'translucent') el.setAttribute('fill-opacity', '0.2');
+          el.setAttribute('stroke', it.color);
+          el.setAttribute('stroke-width', it.strokeWidth);
+          if (it.dash && it.dash !== 'none') el.setAttribute('stroke-dasharray', it.dash);
+          return el;
+        }
+        if (it.type === 'line') {
+          const el = document.createElementNS(NS, 'line');
+          el.setAttribute('x1', Math.round(it.x1));
+          el.setAttribute('y1', Math.round(it.y1));
+          el.setAttribute('x2', Math.round(it.x2));
+          el.setAttribute('y2', Math.round(it.y2));
+          el.setAttribute('stroke', it.color);
+          el.setAttribute('stroke-width', it.strokeWidth);
+          if (it.dash && it.dash !== 'none') el.setAttribute('stroke-dasharray', it.dash);
+          return el;
+        }
+        if (it.type === 'text') {
+          const el = document.createElementNS(NS, 'text');
+          el.setAttribute('x', Math.round(it.x));
+          el.setAttribute('y', Math.round(it.y));
+          if (it.textAnchor && it.textAnchor !== 'start') {
+            el.setAttribute('text-anchor', it.textAnchor);
+          }
+          el.setAttribute('fill', it.color);
+          const styleObj = parseInlineStyle(it.rawStyle || DEFAULT_TEXT_STYLE);
+          styleObj['font-size'] = `${it.fontSize}px`;
+          styleObj['font-weight'] = it.fontWeight || '800';
+          const styleStr = Object.entries(styleObj).map(([k, v]) => `${k}: ${v}`).join('; ') + ';';
+          el.setAttribute('style', styleStr);
+          el.textContent = it.text || '';
+          return el;
+        }
+        if (it.type === 'path') {
+          const el = document.createElementNS(NS, 'path');
+          el.setAttribute('d', it.d || '');
           el.setAttribute('fill', 'none');
-          el.setAttribute('stroke', item.color);
-          el.setAttribute('stroke-width', item.strokeWidth);
-          el.setAttribute('stroke-linecap', 'round');
-          el.setAttribute('stroke-linejoin', 'round');
-          if (item.dash && item.dash !== 'none') el.setAttribute('stroke-dasharray', item.dash);
-          return el;
-        }
-        if (item.type === 'rect') {
-          const el = document.createElementNS(ns, 'rect');
-          el.setAttribute('x', Math.min(item.x1, item.x2));
-          el.setAttribute('y', Math.min(item.y1, item.y2));
-          el.setAttribute('width', Math.abs(item.x2 - item.x1));
-          el.setAttribute('height', Math.abs(item.y2 - item.y1));
-          el.setAttribute('stroke', item.color);
-          el.setAttribute('stroke-width', item.strokeWidth);
-          if (item.dash && item.dash !== 'none') el.setAttribute('stroke-dasharray', item.dash);
-          if (item.fillMode === 'translucent') {
-            el.setAttribute('fill', item.color);
-            el.setAttribute('fill-opacity', '0.2');
-          } else {
-            el.setAttribute('fill', 'none');
-          }
-          return el;
-        }
-        if (item.type === 'ellipse') {
-          const el = document.createElementNS(ns, 'ellipse');
-          el.setAttribute('cx', Math.round((item.x1 + item.x2) / 2));
-          el.setAttribute('cy', Math.round((item.y1 + item.y2) / 2));
-          el.setAttribute('rx', Math.round(Math.abs(item.x2 - item.x1) / 2));
-          el.setAttribute('ry', Math.round(Math.abs(item.y2 - item.y1) / 2));
-          el.setAttribute('stroke', item.color);
-          el.setAttribute('stroke-width', item.strokeWidth);
-          if (item.dash && item.dash !== 'none') el.setAttribute('stroke-dasharray', item.dash);
-          if (item.fillMode === 'translucent') {
-            el.setAttribute('fill', item.color);
-            el.setAttribute('fill-opacity', '0.2');
-          } else {
-            el.setAttribute('fill', 'none');
-          }
-          return el;
-        }
-        if (item.type === 'text') {
-          const el = document.createElementNS(ns, 'text');
-          el.setAttribute('x', item.x);
-          el.setAttribute('y', item.y);
-          el.setAttribute('fill', item.color);
-          el.setAttribute('font-size', item.fontSize || 28);
-          el.setAttribute('font-weight', item.fontWeight || 'bold');
-          el.setAttribute(
-            'style',
-            "font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif; paint-order: stroke; stroke: #000000; stroke-width: 4.5px; stroke-linejoin: round;"
-          );
-          el.textContent = item.text || 'Label';
+          el.setAttribute('stroke', it.color);
+          el.setAttribute('stroke-width', it.strokeWidth);
+          if (it.dash && it.dash !== 'none') el.setAttribute('stroke-dasharray', it.dash);
+          if (it.tx || it.ty) el.setAttribute('transform', `translate(${Math.round(it.tx)}, ${Math.round(it.ty)})`);
           return el;
         }
         return null;
@@ -487,86 +585,63 @@
       function generateAnkiHtml() {
         const fname = $('imgFilename').value.trim() || 'image.jpg';
         const lines = [];
-        state.items.forEach((it) => {
+        state.items.forEach((it, idx) => {
           const el = createSvgElement(it);
           if (!el) return;
-          if (it.type === 'text') {
-            lines.push(`      ${pctComment(it.x, it.y)}`);
-          } else if (it.type === 'path' && it.points.length) {
-            lines.push(`      ${pctComment(it.points[0].x, it.points[0].y)}`);
-          } else {
-            lines.push(`      ${pctComment(Math.round((it.x1 + it.x2) / 2), Math.round((it.y1 + it.y2) / 2))}`);
+          const tag = `[${idx + 1} ${it.type}]`;
+          if (it.type === 'ellipse' || it.type === 'circle') {
+            lines.push(`    ${pctComment(tag, it.cx, it.cy)}`);
+          } else if (it.type === 'line' || it.type === 'rect') {
+            lines.push(`    ${pctComment(tag, it.x1, it.y1)}`);
+          } else if (it.type === 'text') {
+            lines.push(`    ${pctComment(tag, it.x, it.y)}`);
           }
-          lines.push(`      ${el.outerHTML}`);
+          lines.push(`    ${el.outerHTML}`);
         });
 
-        return `<div style="position:relative; display:inline-block; width:100%; max-width:760px;">
-  <button type="button" onclick="var s=this.parentElement.querySelector('svg'); s.style.display=(s.style.display==='none'?'block':'none');" style="position:absolute; top:8px; right:8px; z-index:10; padding:4px 10px; font-size:12px; font-weight:bold; background:rgba(15,23,42,0.8); color:#fff; border:1px solid #94a3b8; border-radius:4px; cursor:pointer;">Toggle</button>
-  <img src="${fname}" style="display:block; width:100% !important; height:auto !important; max-width:100% !important; max-height:none !important;">
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 ${state.vbH}" style="position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none;">
+        return `<!-- TargetViewBox: 0 0 ${state.vbW} ${state.vbH} (Anki reviewer.css対策: max-height: none !important) -->
+<div class="svg-overlay-wrap" style="position: relative; display: block; width: 100%; max-width: 850px; line-height: 0; font-size: 0; margin: 0 auto 16px auto;">
+  <style>
+    .svg-overlay-wrap .svg-toggle-btn { opacity: 0; transition: opacity 0.2s ease-in-out; }
+    .svg-overlay-wrap:hover .svg-toggle-btn { opacity: 0.85; }
+    .svg-overlay-wrap .svg-toggle-btn:hover { opacity: 1 !important; }
+  </style>
+  <img src="${fname}" style="width: 100% !important; height: auto !important; max-width: 100% !important; max-height: none !important; display: block; margin: 0; padding: 0;">
+  <button class="svg-toggle-btn" onclick="const s=this.parentElement.querySelector('svg'); s.style.display=s.style.display==='none'?'block':'none';" style="position: absolute; top: 8px; right: 8px; z-index: 10; padding: 4px 10px; font-size: 12px; line-height: 1.2; font-family: monospace; background: rgba(0,0,0,0.75); color: #fff; border: 1px solid #888; border-radius: 4px; cursor: pointer;">
+    Toggle
+  </button>
+  <svg viewBox="0 0 ${state.vbW} ${state.vbH}" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;">
 ${lines.join('\n')}
   </svg>
 </div>`;
       }
 
-      function renderDraft() {
-        draftLayer.innerHTML = '';
-        if (state.tool === 'path' && state.draftPoints.length > 0) {
-          const ns = 'http://www.w3.org/2000/svg';
-          const tempItem = {
-            type: 'path',
-            points: state.draftPoints,
-            curveMode: $('pathCurveMode').value,
-            ...currentStyleDefaults()
-          };
-          const p = document.createElementNS(ns, 'path');
-          p.setAttribute('d', buildPathD(tempItem));
-          p.setAttribute('fill', 'none');
-          p.setAttribute('stroke', tempItem.color);
-          p.setAttribute('stroke-width', tempItem.strokeWidth);
-          p.setAttribute('stroke-dasharray', '4,3');
-          draftLayer.appendChild(p);
-          state.draftPoints.forEach((pt, idx) => {
-            const c = document.createElementNS(ns, 'circle');
-            c.setAttribute('cx', pt.x);
-            c.setAttribute('cy', pt.y);
-            c.setAttribute('r', idx === 0 ? 8 : 6);
-            c.setAttribute('fill', idx === 0 ? '#22c55e' : '#ffffff');
-            c.setAttribute('stroke', '#0f172a');
-            c.setAttribute('stroke-width', '2');
-            draftLayer.appendChild(c);
-          });
-        }
-      }
-
       function renderHandles() {
         handlesLayer.innerHTML = '';
-        const item = selectedItem();
-        if (!item) return;
-        const ns = 'http://www.w3.org/2000/svg';
-        const addHandle = (x, y, role, idx = null) => {
-          const c = document.createElementNS(ns, 'circle');
-          c.setAttribute('cx', x);
-          c.setAttribute('cy', y);
-          c.setAttribute('r', 8);
-          c.setAttribute('fill', '#ffffff');
-          c.setAttribute('stroke', '#2563eb');
-          c.setAttribute('stroke-width', '3');
+        const it = selectedItem();
+        if (!it) return;
+        const addHandle = (x, y, role) => {
+          const c = document.createElementNS(NS, 'circle');
+          c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', 7);
+          c.setAttribute('fill', '#ffffff'); c.setAttribute('stroke', '#2563eb'); c.setAttribute('stroke-width', '2.5');
           c.setAttribute('class', 'handle');
           c.addEventListener('mousedown', (e) => {
             e.stopPropagation();
             snapshot();
-            state.dragInfo = { mode: 'handle', itemId: item.id, role, idx };
+            state.dragInfo = { mode: 'handle', itemId: it.id, role };
           });
           handlesLayer.appendChild(c);
         };
-        if (item.type === 'path') {
-          item.points.forEach((pt, idx) => addHandle(pt.x, pt.y, 'pt', idx));
-        } else if (item.type === 'rect' || item.type === 'ellipse') {
-          addHandle(item.x1, item.y1, 'p1');
-          addHandle(item.x2, item.y2, 'p2');
-        } else if (item.type === 'text') {
-          addHandle(item.x, item.y, 'textPos');
+        if (it.type === 'ellipse') {
+          addHandle(it.cx + it.rx, it.cy, 'rx');
+          addHandle(it.cx, it.cy + it.ry, 'ry');
+        } else if (it.type === 'circle') {
+          addHandle(it.cx + it.r, it.cy, 'r');
+        } else if (it.type === 'line' || it.type === 'rect') {
+          addHandle(it.x1, it.y1, 'p1');
+          addHandle(it.x2, it.y2, 'p2');
+        } else if (it.type === 'text') {
+          addHandle(it.x, it.y, 'textPos');
         }
       }
 
@@ -574,11 +649,16 @@ ${lines.join('\n')}
         const list = $('layerList');
         $('layerCount').textContent = state.items.length;
         list.innerHTML = '';
-        [...state.items].reverse().forEach((it) => {
+        state.items.forEach((it, idx) => {
           const div = document.createElement('div');
           div.className = 'layer-item' + (it.id === state.selectedId ? ' selected' : '');
-          const label = it.type === 'text' ? `TEXT: ${it.text}` : `${it.type.toUpperCase()}`;
-          div.textContent = label;
+          const dot = document.createElement('span');
+          dot.className = 'layer-dot';
+          dot.style.background = it.color || '#ffea00';
+          const lbl = document.createElement('span');
+          lbl.textContent = it.type === 'text' ? `${idx + 1}. TEXT: ${it.text}` : `${idx + 1}. ${it.type.toUpperCase()}`;
+          div.appendChild(dot);
+          div.appendChild(lbl);
           div.addEventListener('click', () => {
             state.selectedId = it.id;
             syncInputsFromSelected();
@@ -589,8 +669,7 @@ ${lines.join('\n')}
       }
 
       function render() {
-        state.vbH = calcVbH(state.natW, state.natH);
-        const dispW = Math.round(1000 * state.zoom);
+        const dispW = Math.round(state.vbW * state.zoom);
         const dispH = Math.round(state.vbH * state.zoom);
         stageWrap.style.width = dispW + 'px';
         stageWrap.style.height = dispH + 'px';
@@ -599,8 +678,8 @@ ${lines.join('\n')}
           bgImage.style.width = dispW + 'px';
           bgImage.style.height = dispH + 'px';
         }
-        overlaySvg.setAttribute('viewBox', `0 0 1000 ${state.vbH}`);
-        $('vbText').textContent = `0 0 1000 ${state.vbH}`;
+        overlaySvg.setAttribute('viewBox', `0 0 ${state.vbW} ${state.vbH}`);
+        $('vbText').textContent = `0 0 ${state.vbW} ${state.vbH}`;
         $('zoomLabel').textContent = `${Math.round(state.zoom * 100)}%`;
 
         shapesLayer.innerHTML = '';
@@ -625,7 +704,6 @@ ${lines.join('\n')}
           shapesLayer.appendChild(el);
         });
 
-        renderDraft();
         renderHandles();
         renderLayers();
         $('codeOut').value = generateAnkiHtml();
@@ -634,67 +712,45 @@ ${lines.join('\n')}
       function syncInputsFromSelected() {
         const it = selectedItem();
         if (!it) return;
-        $('colorHex').value = it.color;
+        $('colorHex').value = it.color || '#ffea00';
         if (/^#[0-9a-fA-F]{6}$/.test(it.color)) $('colorPicker').value = it.color;
-        if (it.strokeWidth) $('strokeWidth').value = it.strokeWidth;
-        if (it.dash) $('dashStyle').value = it.dash;
-        if (it.fillMode) $('fillMode').value = it.fillMode;
+        if (it.strokeWidth !== undefined) $('strokeWidth').value = it.strokeWidth;
+        $('dashStyle').value = it.dash || 'none';
+        $('fillMode').value = it.fillMode || 'none';
         if (it.type === 'text') {
           $('textContent').value = it.text || '';
-          $('fontSize').value = it.fontSize || 28;
-          $('fontWeight').value = it.fontWeight || 'bold';
-        }
-        if (it.type === 'path' && it.curveMode) $('pathCurveMode').value = it.curveMode;
-      }
-
-      function setColorValue(hex) {
-        $('colorHex').value = hex;
-        if (/^#[0-9a-fA-F]{6}$/.test(hex)) $('colorPicker').value = hex;
-        const it = selectedItem();
-        if (it) {
-          snapshot();
-          it.color = hex;
-          render();
+          $('fontSize').value = it.fontSize || 15.5;
+          $('textAnchor').value = it.textAnchor || 'start';
         }
       }
 
       function applyStyle() {
         const it = selectedItem();
-        if (!it) { render(); return; }
-        snapshot();
+        if (!it) return;
         it.color = $('colorHex').value.trim() || '#ffea00';
-        it.strokeWidth = parseFloat($('strokeWidth').value) || 4;
-        it.dash = $('dashStyle').value;
+        it.strokeWidth = parseFloat($('strokeWidth').value) || 3.5;
+        it.dash = $('dashStyle').value.trim() || 'none';
         it.fillMode = $('fillMode').value;
         if (it.type === 'text') {
           it.text = $('textContent').value;
-          it.fontSize = parseFloat($('fontSize').value) || 28;
-          it.fontWeight = $('fontWeight').value;
+          it.fontSize = parseFloat($('fontSize').value) || 15.5;
+          it.textAnchor = $('textAnchor').value;
         }
-        if (it.type === 'path') it.curveMode = $('pathCurveMode').value;
         render();
       }
 
-      function finishDraftPath() {
-        if (state.tool === 'path' && state.draftPoints.length >= 2) {
-          snapshot();
-          const newItem = {
-            id: uid(),
-            type: 'path',
-            points: [...state.draftPoints],
-            curveMode: $('pathCurveMode').value,
-            ...currentStyleDefaults()
-          };
-          state.items.push(newItem);
-          state.selectedId = newItem.id;
-        }
-        state.draftPoints = [];
+      // ---- Events ----
+      $('parseBtn').addEventListener('click', () => importHtmlOrSvg($('importInput').value));
+      $('clearAllBtn').addEventListener('click', () => {
+        if (!state.items.length) return;
+        snapshot();
+        state.items = [];
+        state.selectedId = null;
         render();
-      }
+      });
 
       document.querySelectorAll('#toolGroup button').forEach((btn) => {
         btn.addEventListener('click', () => {
-          finishDraftPath();
           state.tool = btn.dataset.tool;
           document.querySelectorAll('#toolGroup button').forEach((b) => b.classList.remove('active'));
           btn.classList.add('active');
@@ -702,28 +758,22 @@ ${lines.join('\n')}
         });
       });
 
-      $('colorPicker').addEventListener('input', (e) => setColorValue(e.target.value));
-      $('colorHex').addEventListener('change', (e) => setColorValue(e.target.value.trim()));
-      document.querySelectorAll('.swatch').forEach((sw) => sw.addEventListener('click', () => setColorValue(sw.dataset.color)));
-      ['strokeWidth', 'dashStyle', 'fillMode', 'textContent', 'fontSize', 'fontWeight', 'pathCurveMode', 'imgFilename']
+      $('colorPicker').addEventListener('input', (e) => { $('colorHex').value = e.target.value; applyStyle(); });
+      document.querySelectorAll('.swatch').forEach((sw) => sw.addEventListener('click', () => {
+        $('colorHex').value = sw.dataset.color;
+        $('colorPicker').value = sw.dataset.color;
+        applyStyle();
+      }));
+      ['colorHex', 'strokeWidth', 'dashStyle', 'fillMode', 'textContent', 'fontSize', 'textAnchor', 'imgFilename']
         .forEach((id) => $(id).addEventListener('input', applyStyle));
 
-      $('natW').addEventListener('change', () => { state.natW = Math.max(1, parseInt($('natW').value, 10) || 759); render(); });
-      $('natH').addEventListener('change', () => { state.natH = Math.max(1, parseInt($('natH').value, 10) || 1099); render(); });
-
-      $('addMidpointBtn').addEventListener('click', () => {
-        const it = selectedItem();
-        if (!it || it.type !== 'path' || it.points.length < 2) return;
-        snapshot();
-        const p0 = it.points[0];
-        const p1 = it.points[it.points.length - 1];
-        it.points.splice(1, 0, { x: Math.round((p0.x + p1.x) / 2), y: Math.round((p0.y + p1.y) / 2) });
+      $('vbHInput').addEventListener('change', () => {
+        state.vbH = Math.max(100, parseInt($('vbHInput').value, 10) || 750);
         render();
       });
 
       $('zoomInBtn').addEventListener('click', () => { state.zoom = Math.min(2, Math.round((state.zoom + 0.1) * 10) / 10); render(); });
       $('zoomOutBtn').addEventListener('click', () => { state.zoom = Math.max(0.2, Math.round((state.zoom - 0.1) * 10) / 10); render(); });
-      $('finishPathBtn').addEventListener('click', finishDraftPath);
       $('undoBtn').addEventListener('click', undo);
       $('deleteBtn').addEventListener('click', () => {
         if (!state.selectedId) return;
@@ -737,7 +787,7 @@ ${lines.join('\n')}
         try {
           await navigator.clipboard.writeText($('codeOut').value);
           $('copyBtn').textContent = 'コピーしました';
-          setTimeout(() => { $('copyBtn').textContent = 'Anki HTMLをコピー'; }, 1200);
+          setTimeout(() => { $('copyBtn').textContent = '修正済み HTML をコピー'; }, 1200);
         } catch (_) {
           $('codeOut').select();
           document.execCommand('copy');
@@ -746,17 +796,20 @@ ${lines.join('\n')}
 
       function loadImageFile(file) {
         if (!file) return;
-        $('imgFilename').value = file.name;
+        if ($('imgFilename').value === 'image.jpg') $('imgFilename').value = file.name;
         const reader = new FileReader();
         reader.onload = (ev) => {
           const img = new Image();
           img.onload = () => {
             state.imgSrc = ev.target.result;
             bgImage.src = state.imgSrc;
-            state.natW = img.naturalWidth || 759;
-            state.natH = img.naturalHeight || 1099;
-            $('natW').value = state.natW;
-            $('natH').value = state.natH;
+            const trueH = Math.round((1000 * img.naturalHeight) / Math.max(1, img.naturalWidth));
+            if (!state.items.length) {
+              state.vbH = trueH;
+              $('vbHInput').value = trueH;
+            } else if (Math.abs(state.vbH - trueH) > 2) {
+              $('importStatus').textContent = `⚠️ 画像実寸(${img.naturalWidth}×${img.naturalHeight})のHは ${trueH} ですが、現在のviewBox Hは ${state.vbH} です。`;
+            }
             render();
           };
           img.src = ev.target.result;
@@ -776,36 +829,36 @@ ${lines.join('\n')}
 
       overlaySvg.addEventListener('mousemove', (e) => {
         const pt = getSvgPoint(e.clientX, e.clientY);
-        const px = ((pt.x / 1000) * 100).toFixed(1);
+        const px = ((pt.x / state.vbW) * 100).toFixed(1);
         const py = ((pt.y / state.vbH) * 100).toFixed(1);
         coordBadge.textContent = `x:${pt.x} (${px}%), y:${pt.y} (${py}%)`;
         if (!state.dragInfo) return;
         const d = state.dragInfo;
         const it = state.items.find((x) => x.id === d.itemId);
         if (!it) return;
+
         if (d.mode === 'move') {
           const dx = pt.x - d.startPt.x;
           const dy = pt.y - d.startPt.y;
-          if (it.type === 'path') {
-            it.points = d.origItem.points.map((p) => ({ x: Math.round(p.x + dx), y: Math.round(p.y + dy) }));
-          } else if (it.type === 'rect' || it.type === 'ellipse') {
-            it.x1 = Math.round(d.origItem.x1 + dx);
-            it.y1 = Math.round(d.origItem.y1 + dy);
-            it.x2 = Math.round(d.origItem.x2 + dx);
-            it.y2 = Math.round(d.origItem.y2 + dy);
+          if (it.type === 'ellipse' || it.type === 'circle') {
+            it.cx = d.origItem.cx + dx; it.cy = d.origItem.cy + dy;
+          } else if (it.type === 'rect' || it.type === 'line') {
+            it.x1 = d.origItem.x1 + dx; it.y1 = d.origItem.y1 + dy;
+            it.x2 = d.origItem.x2 + dx; it.y2 = d.origItem.y2 + dy;
           } else if (it.type === 'text') {
-            it.x = Math.round(d.origItem.x + dx);
-            it.y = Math.round(d.origItem.y + dy);
+            it.x = d.origItem.x + dx; it.y = d.origItem.y + dy;
+          } else if (it.type === 'path') {
+            it.tx = (d.origItem.tx || 0) + dx; it.ty = (d.origItem.ty || 0) + dy;
           }
           render();
         } else if (d.mode === 'handle') {
-          if (it.type === 'path' && d.role === 'pt' && it.points[d.idx]) it.points[d.idx] = pt;
+          if (d.role === 'rx') it.rx = Math.max(4, Math.abs(pt.x - it.cx));
+          else if (d.role === 'ry') it.ry = Math.max(4, Math.abs(pt.y - it.cy));
+          else if (d.role === 'r') it.r = Math.max(4, Math.hypot(pt.x - it.cx, pt.y - it.cy));
           else if (d.role === 'p1') { it.x1 = pt.x; it.y1 = pt.y; }
           else if (d.role === 'p2') { it.x2 = pt.x; it.y2 = pt.y; }
           else if (d.role === 'textPos') { it.x = pt.x; it.y = pt.y; }
           render();
-        } else if (d.mode === 'drawBox') {
-          it.x2 = pt.x; it.y2 = pt.y; render();
         }
       });
 
@@ -815,20 +868,32 @@ ${lines.join('\n')}
         if (e.target.classList.contains('handle')) return;
         const pt = getSvgPoint(e.clientX, e.clientY);
         if (state.tool === 'select') { state.selectedId = null; render(); return; }
-        if (state.tool === 'path') { state.draftPoints.push(pt); renderDraft(); return; }
-        if (state.tool === 'rect' || state.tool === 'ellipse') {
-          snapshot();
-          const newItem = { id: uid(), type: state.tool, x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, ...currentStyleDefaults() };
-          state.items.push(newItem);
-          state.selectedId = newItem.id;
-          state.dragInfo = { mode: 'drawBox', itemId: newItem.id };
-          render();
-          return;
+        snapshot();
+        const color = $('colorHex').value.trim() || '#ffea00';
+        const sw = parseFloat($('strokeWidth').value) || 3.5;
+        const dash = $('dashStyle').value.trim() || 'none';
+        const fillMode = $('fillMode').value;
+
+        let newItem = null;
+        if (state.tool === 'line' || state.tool === 'rect') {
+          newItem = { id: uid(), type: state.tool, x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, color, strokeWidth: sw, dash, fillMode };
+          state.dragInfo = { mode: 'handle', itemId: newItem.id, role: 'p2' };
+        } else if (state.tool === 'ellipse') {
+          newItem = { id: uid(), type: 'ellipse', cx: pt.x, cy: pt.y, rx: 30, ry: 25, color, strokeWidth: sw, dash, fillMode };
+          state.dragInfo = { mode: 'handle', itemId: newItem.id, role: 'rx' };
+        } else if (state.tool === 'circle') {
+          newItem = { id: uid(), type: 'circle', cx: pt.x, cy: pt.y, r: 24, color, strokeWidth: sw, dash, fillMode };
+          state.dragInfo = { mode: 'handle', itemId: newItem.id, role: 'r' };
+        } else if (state.tool === 'text') {
+          newItem = {
+            id: uid(), type: 'text', x: pt.x, y: pt.y,
+            text: $('textContent').value.trim() || 'Label',
+            color, fontSize: parseFloat($('fontSize').value) || 15.5,
+            fontWeight: '800', textAnchor: $('textAnchor').value || 'start',
+            rawStyle: DEFAULT_TEXT_STYLE
+          };
         }
-        if (state.tool === 'text') {
-          snapshot();
-          const txt = $('textContent').value.trim() || 'Label';
-          const newItem = { id: uid(), type: 'text', x: pt.x, y: pt.y, text: txt, color: $('colorHex').value.trim() || '#ffea00', fontSize: parseFloat($('fontSize').value) || 28, fontWeight: $('fontWeight').value };
+        if (newItem) {
           state.items.push(newItem);
           state.selectedId = newItem.id;
           render();
@@ -837,8 +902,13 @@ ${lines.join('\n')}
 
       window.addEventListener('keydown', (e) => {
         if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
-        if (e.key === 'Enter') finishDraftPath();
-        else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+        if ((e.key === 'Backspace' || e.key === 'Delete') && state.selectedId) {
+          snapshot();
+          state.items = state.items.filter((it) => it.id !== state.selectedId);
+          state.selectedId = null;
+          render();
+        }
       });
 
       render();
