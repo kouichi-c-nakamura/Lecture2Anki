@@ -54,6 +54,12 @@
       color: #fff;
       font-weight: 600;
     }
+    button.overlay-hidden {
+      background: #ca8a04;
+      border-color: #facc15;
+      color: #0f172a;
+      font-weight: 700;
+    }
     button.danger:hover { background: #991b1b; border-color: #ef4444; }
     input[type="color"] {
       width: 28px; height: 24px; padding: 0;
@@ -77,6 +83,12 @@
       align-items: flex-start;
       justify-content: flex-start;
       padding: 20px;
+      transition: outline-color 0.15s, background-color 0.15s;
+    }
+    .workspace.drag-over {
+      background: #0f1f3d;
+      outline: 3px dashed #38bdf8;
+      outline-offset: -8px;
     }
     .stage-wrap {
       position: relative;
@@ -92,12 +104,45 @@
       user-select: none;
       -webkit-user-drag: none;
     }
+    .drop-zone {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      border: 2px dashed #64748b;
+      background: rgba(15, 23, 42, 0.82);
+      color: #cbd5e1;
+      font-size: 14px;
+      line-height: 1.5;
+      text-align: center;
+      padding: 24px;
+      cursor: pointer;
+      z-index: 5;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .drop-zone:hover, .workspace.drag-over .drop-zone {
+      border-color: #38bdf8;
+      background: rgba(30, 58, 138, 0.35);
+      color: #f8fafc;
+    }
+    .drop-zone-icon {
+      font-size: 36px;
+      line-height: 1;
+    }
+    .drop-zone-sub {
+      font-size: 12px;
+      color: #94a3b8;
+    }
     .stage-wrap svg.overlay-svg {
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
       overflow: visible;
+      z-index: 10;
     }
     .sidebar {
       background: #1e293b;
@@ -193,8 +238,8 @@
     <span class="brand">Anki SVG Overlay Fixer</span>
 
     <label style="cursor:pointer; background:#2563eb; color:#fff; padding:5px 10px; border-radius:5px; font-weight:600;">
-      JPGを開く
-      <input type="file" id="imgInput" accept="image/*" style="display:none;" />
+      JPG/PNGを開く
+      <input type="file" id="imgInput" accept="image/jpeg,image/png,image/*" style="display:none;" />
     </label>
 
     <div class="tool-group" id="toolGroup">
@@ -204,6 +249,10 @@
       <button type="button" data-tool="circle">円</button>
       <button type="button" data-tool="rect">四角</button>
       <button type="button" data-tool="text">テキスト</button>
+    </div>
+
+    <div class="tool-group">
+      <button type="button" id="toggleOverlayBtn" title="全マーカーを一時的に表示/非表示 (Hキー)">👁 マーカー非表示 (H)</button>
     </div>
 
     <div class="tool-group">
@@ -232,6 +281,11 @@
   <div class="main">
     <div class="workspace" id="workspace">
       <div class="stage-wrap" id="stageWrap">
+        <div class="drop-zone" id="dropZone">
+          <div class="drop-zone-icon">🖼️</div>
+          <div><strong>ここに JPG / PNG をドラッグ＆ドロップ</strong></div>
+          <div class="drop-zone-sub">またはクリックして画像を選択（読み込んだ後も上書きドロップ可能）</div>
+        </div>
         <img id="bgImage" src="" alt="" style="display:none;" />
         <svg id="overlaySvg" class="overlay-svg" viewBox="0 0 1000 750" xmlns="http://www.w3.org/2000/svg">
           <g id="shapesLayer"></g>
@@ -323,6 +377,7 @@
         vbH: 750,
         zoom: 0.8,
         imgSrc: '',
+        showOverlay: true,
         items: [],
         selectedId: null,
         dragInfo: null,
@@ -330,12 +385,15 @@
       };
 
       const $ = (id) => document.getElementById(id);
+      const workspace = $('workspace');
       const stageWrap = $('stageWrap');
+      const dropZone = $('dropZone');
       const bgImage = $('bgImage');
       const overlaySvg = $('overlaySvg');
       const shapesLayer = $('shapesLayer');
       const handlesLayer = $('handlesLayer');
       const coordBadge = $('coordBadge');
+      const toggleOverlayBtn = $('toggleOverlayBtn');
 
       const uid = () => 'el_' + Math.random().toString(36).slice(2, 9);
       const num = (v, fallback = 0) => {
@@ -355,6 +413,12 @@
         state.selectedId = prev.selectedId;
         if (prev.vbH) state.vbH = prev.vbH;
         $('vbHInput').value = state.vbH;
+        render();
+      }
+
+      function toggleOverlay() {
+        state.showOverlay = !state.showOverlay;
+        state.dragInfo = null;
         render();
       }
 
@@ -499,6 +563,7 @@
 
         state.items = parsed;
         state.selectedId = null;
+        state.showOverlay = true;
         $('importStatus').textContent = `✅ ${parsed.length} 個の要素を読み込みました（ドラッグして調整できます）`;
         render();
       }
@@ -618,6 +683,7 @@ ${lines.join('\n')}
 
       function renderHandles() {
         handlesLayer.innerHTML = '';
+        if (!state.showOverlay) return;
         const it = selectedItem();
         if (!it) return;
         const addHandle = (x, y, role) => {
@@ -677,8 +743,17 @@ ${lines.join('\n')}
           bgImage.style.display = 'block';
           bgImage.style.width = dispW + 'px';
           bgImage.style.height = dispH + 'px';
+          dropZone.style.display = 'none';
+        } else {
+          bgImage.style.display = 'none';
+          dropZone.style.display = 'flex';
         }
+
         overlaySvg.setAttribute('viewBox', `0 0 ${state.vbW} ${state.vbH}`);
+        overlaySvg.style.display = state.showOverlay ? 'block' : 'none';
+        toggleOverlayBtn.textContent = state.showOverlay ? '👁 マーカー非表示 (H)' : '🚫 マーカー表示 (H)';
+        toggleOverlayBtn.classList.toggle('overlay-hidden', !state.showOverlay);
+
         $('vbText').textContent = `0 0 ${state.vbW} ${state.vbH}`;
         $('zoomLabel').textContent = `${Math.round(state.zoom * 100)}%`;
 
@@ -688,7 +763,7 @@ ${lines.join('\n')}
           if (!el) return;
           el.style.cursor = state.tool === 'select' ? 'move' : 'crosshair';
           el.addEventListener('mousedown', (e) => {
-            if (state.tool !== 'select') return;
+            if (state.tool !== 'select' || !state.showOverlay) return;
             e.stopPropagation();
             state.selectedId = it.id;
             syncInputsFromSelected();
@@ -748,6 +823,7 @@ ${lines.join('\n')}
         state.selectedId = null;
         render();
       });
+      toggleOverlayBtn.addEventListener('click', toggleOverlay);
 
       document.querySelectorAll('#toolGroup button').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -817,12 +893,26 @@ ${lines.join('\n')}
         reader.readAsDataURL(file);
       }
 
+      dropZone.addEventListener('click', () => $('imgInput').click());
       $('imgInput').addEventListener('change', (e) => {
         if (e.target.files && e.target.files[0]) loadImageFile(e.target.files[0]);
       });
-      $('workspace').addEventListener('dragover', (e) => e.preventDefault());
-      $('workspace').addEventListener('drop', (e) => {
+
+      let dragCounter = 0;
+      workspace.addEventListener('dragenter', (e) => {
         e.preventDefault();
+        dragCounter++;
+        workspace.classList.add('drag-over');
+      });
+      workspace.addEventListener('dragover', (e) => e.preventDefault());
+      workspace.addEventListener('dragleave', () => {
+        dragCounter = Math.max(0, dragCounter - 1);
+        if (dragCounter === 0) workspace.classList.remove('drag-over');
+      });
+      workspace.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dragCounter = 0;
+        workspace.classList.remove('drag-over');
         const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
         if (file && file.type.startsWith('image/')) loadImageFile(file);
       });
@@ -865,7 +955,7 @@ ${lines.join('\n')}
       window.addEventListener('mouseup', () => { state.dragInfo = null; });
 
       overlaySvg.addEventListener('mousedown', (e) => {
-        if (e.target.classList.contains('handle')) return;
+        if (!state.showOverlay || e.target.classList.contains('handle')) return;
         const pt = getSvgPoint(e.clientX, e.clientY);
         if (state.tool === 'select') { state.selectedId = null; render(); return; }
         snapshot();
@@ -902,8 +992,9 @@ ${lines.join('\n')}
 
       window.addEventListener('keydown', (e) => {
         if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
-        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
-        if ((e.key === 'Backspace' || e.key === 'Delete') && state.selectedId) {
+        if (e.key.toLowerCase() === 'h') { e.preventDefault(); toggleOverlay(); }
+        else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+        else if ((e.key === 'Backspace' || e.key === 'Delete') && state.selectedId) {
           snapshot();
           state.items = state.items.filter((it) => it.id !== state.selectedId);
           state.selectedId = null;
