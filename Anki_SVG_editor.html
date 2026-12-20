@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Anki専用 JPG × SVG Overlay Editor (Import・回転対応)</title>
+  <title>Anki専用 JPG × SVG Overlay Editor (Import・回転・コピペ・スクショ対応)</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -60,6 +60,13 @@
       color: #0f172a;
       font-weight: 700;
     }
+    button.screenshot-btn {
+      background: #0d9488;
+      border-color: #14b8a6;
+      color: #fff;
+      font-weight: 600;
+    }
+    button.screenshot-btn:hover { background: #0f766e; }
     button.danger:hover { background: #991b1b; border-color: #ef4444; }
     input[type="color"] {
       width: 28px; height: 24px; padding: 0;
@@ -253,6 +260,7 @@
 
     <div class="tool-group">
       <button type="button" id="toggleOverlayBtn" title="全マーカーを一時的に表示/非表示 (Hキー)">👁 マーカー非表示 (H)</button>
+      <button type="button" id="screenshotBtn" class="screenshot-btn" title="画像とSVGオーバーレイを合成してPNGでコピー">📸 スクショコピー</button>
     </div>
 
     <div class="tool-group">
@@ -284,7 +292,7 @@
         <div class="drop-zone" id="dropZone">
           <div class="drop-zone-icon">🖼️</div>
           <div><strong>ここに JPG / PNG をドラッグ＆ドロップ</strong></div>
-          <div class="drop-zone-sub">またはクリックして画像を選択（読み込んだ後も上書きドロップ可能）</div>
+          <div class="drop-zone-sub">またはクリックして画像を選択（Shift+ドラッグで0°/90°固定・⌘C/⌘Vで複製）</div>
         </div>
         <img id="bgImage" src="" alt="" style="display:none;" />
         <svg id="overlaySvg" class="overlay-svg" viewBox="0 0 1000 750" xmlns="http://www.w3.org/2000/svg">
@@ -302,7 +310,7 @@
           <button type="button" id="parseBtn" class="active" style="flex:1;">読み込んでドラッグ編集</button>
           <button type="button" id="clearAllBtn" class="danger">全消去</button>
         </div>
-        <div id="importStatus" class="hint">SVG内の ellipse / circle / rect / line / text / path を自動抽出します。</div>
+        <div id="importStatus" class="hint">Shift+ドラッグ: 0°/90°固定 ｜ ⌘C/⌘V: 複製 ｜ H: 非表示</div>
       </div>
 
       <div class="panel">
@@ -339,7 +347,7 @@
         </div>
         <div class="row">
           <label>回転 (°)</label>
-          <input type="number" id="rotAngle" value="0" min="-180" max="180" step="1" title="楕円の回転角度（上のオレンジ丸ハンドルでも操作可）" />
+          <input type="number" id="rotAngle" value="0" min="-180" max="180" step="1" title="楕円の回転角度（上のオレンジ丸ハンドルでも操作可・Shiftで90°刻み）" />
         </div>
         <div class="row">
           <label>テキスト</label>
@@ -384,6 +392,7 @@
         showOverlay: true,
         items: [],
         selectedId: null,
+        clipboardItem: null,
         dragInfo: null,
         history: []
       };
@@ -398,6 +407,7 @@
       const handlesLayer = $('handlesLayer');
       const coordBadge = $('coordBadge');
       const toggleOverlayBtn = $('toggleOverlayBtn');
+      const screenshotBtn = $('screenshotBtn');
 
       const uid = () => 'el_' + Math.random().toString(36).slice(2, 9);
       const num = (v, fallback = 0) => {
@@ -414,6 +424,23 @@
         if (!transformStr) return 0;
         const m = transformStr.match(/rotate\(\s*([-+]?[\d.]+)/i);
         return m ? parseFloat(m[1]) || 0 : 0;
+      };
+      const offsetItem = (it, dx, dy) => {
+        if (it.type === 'ellipse' || it.type === 'circle') {
+          it.cx = Math.round((it.cx || 0) + dx);
+          it.cy = Math.round((it.cy || 0) + dy);
+        } else if (it.type === 'rect' || it.type === 'line') {
+          it.x1 = Math.round((it.x1 || 0) + dx);
+          it.y1 = Math.round((it.y1 || 0) + dy);
+          it.x2 = Math.round((it.x2 || 0) + dx);
+          it.y2 = Math.round((it.y2 || 0) + dy);
+        } else if (it.type === 'text') {
+          it.x = Math.round((it.x || 0) + dx);
+          it.y = Math.round((it.y || 0) + dy);
+        } else if (it.type === 'path') {
+          it.tx = Math.round((it.tx || 0) + dx);
+          it.ty = Math.round((it.ty || 0) + dy);
+        }
       };
 
       function snapshot() {
@@ -435,6 +462,103 @@
         state.showOverlay = !state.showOverlay;
         state.dragInfo = null;
         render();
+      }
+
+      function copySelected() {
+        const it = selectedItem();
+        if (!it) return;
+        state.clipboardItem = JSON.parse(JSON.stringify(it));
+        $('importStatus').textContent = `📋 ${it.type.toUpperCase()} をコピーしました（⌘V / Ctrl+V で貼り付け）`;
+      }
+
+      function pasteCopied() {
+        if (!state.clipboardItem) return;
+        snapshot();
+        const cloned = JSON.parse(JSON.stringify(state.clipboardItem));
+        cloned.id = uid();
+        offsetItem(cloned, 20, 20);
+        state.items.push(cloned);
+        state.selectedId = cloned.id;
+        state.clipboardItem = JSON.parse(JSON.stringify(cloned));
+        syncInputsFromSelected();
+        $('importStatus').textContent = `📌 ${cloned.type.toUpperCase()} を貼り付けました`;
+        render();
+      }
+
+      async function copyCompositeScreenshot() {
+        const origLabel = screenshotBtn.textContent;
+        screenshotBtn.textContent = '⏳ 生成中...';
+        screenshotBtn.disabled = true;
+
+        try {
+          const outW = state.imgSrc && bgImage.naturalWidth ? bgImage.naturalWidth : state.vbW;
+          const outH = state.imgSrc && bgImage.naturalHeight ? bgImage.naturalHeight : state.vbH;
+
+          const canvas = document.createElement('canvas');
+          canvas.width = outW;
+          canvas.height = outH;
+          const ctx = canvas.getContext('2d');
+
+          if (state.imgSrc && bgImage.complete && bgImage.naturalWidth > 0) {
+            ctx.drawImage(bgImage, 0, 0, outW, outH);
+          } else {
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, 0, outW, outH);
+          }
+
+          if (state.showOverlay && state.items.length > 0) {
+            const inner = state.items.map((it) => {
+              const el = createSvgElement(it);
+              return el ? el.outerHTML : '';
+            }).join('\n');
+            const svgStr = `<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="0 0 ${state.vbW} ${state.vbH}">${inner}</svg>`;
+            const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+            const svgUrl = URL.createObjectURL(svgBlob);
+
+            await new Promise((resolve, reject) => {
+              const img = new Image();
+              img.onload = () => {
+                ctx.drawImage(img, 0, 0, outW, outH);
+                URL.revokeObjectURL(svgUrl);
+                resolve();
+              };
+              img.onerror = (err) => {
+                URL.revokeObjectURL(svgUrl);
+                reject(err);
+              };
+              img.src = svgUrl;
+            });
+          }
+
+          const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+          if (!pngBlob) throw new Error('PNG生成に失敗しました');
+
+          try {
+            if (navigator.clipboard && window.ClipboardItem) {
+              await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+              screenshotBtn.textContent = '✅ コピー済!';
+              $('importStatus').textContent = `📸 合成画像 (${outW}×${outH} PNG) をクリップボードにコピーしました`;
+            } else {
+              throw new Error('ClipboardItem unsupported');
+            }
+          } catch (_) {
+            const a = document.createElement('a');
+            const dlUrl = URL.createObjectURL(pngBlob);
+            const base = ($('imgFilename').value.trim() || 'overlay').replace(/\.[^.]+$/, '');
+            a.href = dlUrl;
+            a.download = `${base}_annotated.png`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(dlUrl), 1000);
+            screenshotBtn.textContent = '💾 PNG保存済';
+            $('importStatus').textContent = 'クリップボード制限のためPNGとしてダウンロードしました';
+          }
+        } catch (err) {
+          screenshotBtn.textContent = '⚠️ 失敗';
+          $('importStatus').textContent = `スクショ生成エラー: ${err.message || err}`;
+        } finally {
+          screenshotBtn.disabled = false;
+          setTimeout(() => { screenshotBtn.textContent = origLabel; }, 1600);
+        }
       }
 
       function getSvgPoint(clientX, clientY) {
@@ -866,6 +990,7 @@ ${lines.join('\n')}
         render();
       });
       toggleOverlayBtn.addEventListener('click', toggleOverlay);
+      screenshotBtn.addEventListener('click', copyCompositeScreenshot);
 
       document.querySelectorAll('#toolGroup button').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -970,8 +1095,12 @@ ${lines.join('\n')}
         if (!it) return;
 
         if (d.mode === 'move') {
-          const dx = pt.x - d.startPt.x;
-          const dy = pt.y - d.startPt.y;
+          let dx = pt.x - d.startPt.x;
+          let dy = pt.y - d.startPt.y;
+          if (e.shiftKey) {
+            if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
+            else dx = 0;
+          }
           if (it.type === 'ellipse' || it.type === 'circle') {
             it.cx = d.origItem.cx + dx; it.cy = d.origItem.cy + dy;
           } else if (it.type === 'rect' || it.type === 'line') {
@@ -991,13 +1120,32 @@ ${lines.join('\n')}
             const local = rotPoint(pt.x, pt.y, it.cx, it.cy, -(it.rot || 0));
             it.ry = Math.max(4, Math.abs(local.y - it.cy));
           } else if (d.role === 'rot' && it.type === 'ellipse') {
-            const deg = (Math.atan2(pt.y - it.cy, pt.x - it.cx) * 180) / Math.PI + 90;
-            it.rot = Math.round(((deg + 180) % 360) - 180);
+            let deg = (Math.atan2(pt.y - it.cy, pt.x - it.cx) * 180) / Math.PI + 90;
+            if (e.shiftKey) deg = Math.round(deg / 90) * 90;
+            deg = ((deg + 180) % 360 + 360) % 360 - 180;
+            it.rot = Math.round(deg);
             $('rotAngle').value = it.rot;
-          } else if (d.role === 'r') it.r = Math.max(4, Math.hypot(pt.x - it.cx, pt.y - it.cy));
-          else if (d.role === 'p1') { it.x1 = pt.x; it.y1 = pt.y; }
-          else if (d.role === 'p2') { it.x2 = pt.x; it.y2 = pt.y; }
-          else if (d.role === 'textPos') { it.x = pt.x; it.y = pt.y; }
+          } else if (d.role === 'r') {
+            it.r = Math.max(4, Math.hypot(pt.x - it.cx, pt.y - it.cy));
+          } else if (d.role === 'p1') {
+            if (it.type === 'line' && e.shiftKey) {
+              const dx = pt.x - it.x2, dy = pt.y - it.y2;
+              if (Math.abs(dx) >= Math.abs(dy)) { it.x1 = pt.x; it.y1 = it.y2; }
+              else { it.x1 = it.x2; it.y1 = pt.y; }
+            } else {
+              it.x1 = pt.x; it.y1 = pt.y;
+            }
+          } else if (d.role === 'p2') {
+            if (it.type === 'line' && e.shiftKey) {
+              const dx = pt.x - it.x1, dy = pt.y - it.y1;
+              if (Math.abs(dx) >= Math.abs(dy)) { it.x2 = pt.x; it.y2 = it.y1; }
+              else { it.x2 = it.x1; it.y2 = pt.y; }
+            } else {
+              it.x2 = pt.x; it.y2 = pt.y;
+            }
+          } else if (d.role === 'textPos') {
+            it.x = pt.x; it.y = pt.y;
+          }
           render();
         }
       });
@@ -1042,9 +1190,22 @@ ${lines.join('\n')}
 
       window.addEventListener('keydown', (e) => {
         if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
-        if (e.key.toLowerCase() === 'h') { e.preventDefault(); toggleOverlay(); }
-        else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
-        else if ((e.key === 'Backspace' || e.key === 'Delete') && state.selectedId) {
+        const mod = e.metaKey || e.ctrlKey;
+        const key = e.key.toLowerCase();
+
+        if (mod && key === 'z') {
+          e.preventDefault();
+          undo();
+        } else if (mod && key === 'c' && state.selectedId) {
+          e.preventDefault();
+          copySelected();
+        } else if (mod && key === 'v' && state.clipboardItem) {
+          e.preventDefault();
+          pasteCopied();
+        } else if (!mod && key === 'h') {
+          e.preventDefault();
+          toggleOverlay();
+        } else if ((e.key === 'Backspace' || e.key === 'Delete') && state.selectedId) {
           snapshot();
           state.items = state.items.filter((it) => it.id !== state.selectedId);
           state.selectedId = null;
