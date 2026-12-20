@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Anki専用 JPG × SVG Overlay Editor (Import対応)</title>
+  <title>Anki専用 JPG × SVG Overlay Editor (Import・回転対応)</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -338,6 +338,10 @@
           </select>
         </div>
         <div class="row">
+          <label>回転 (°)</label>
+          <input type="number" id="rotAngle" value="0" min="-180" max="180" step="1" title="楕円の回転角度（上のオレンジ丸ハンドルでも操作可）" />
+        </div>
+        <div class="row">
           <label>テキスト</label>
           <input type="text" id="textContent" placeholder="ラベル文言" />
         </div>
@@ -400,6 +404,17 @@
         const n = parseFloat(v);
         return Number.isFinite(n) ? n : fallback;
       };
+      const rotPoint = (x, y, cx, cy, deg) => {
+        const rad = (deg * Math.PI) / 180;
+        const cos = Math.cos(rad), sin = Math.sin(rad);
+        const dx = x - cx, dy = y - cy;
+        return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
+      };
+      const parseRotateDeg = (transformStr) => {
+        if (!transformStr) return 0;
+        const m = transformStr.match(/rotate\(\s*([-+]?[\d.]+)/i);
+        return m ? parseFloat(m[1]) || 0 : 0;
+      };
 
       function snapshot() {
         state.history.push(JSON.stringify({ items: state.items, selectedId: state.selectedId, vbH: state.vbH }));
@@ -447,11 +462,12 @@
         return out;
       }
 
-      function pctComment(label, x, y) {
+      function pctComment(label, x, y, rot = 0) {
         const px = ((x / state.vbW) * 100).toFixed(1);
         const py = ((y / state.vbH) * 100).toFixed(1);
         const ry = Math.round((py / 100) * state.vbH);
-        return `<!-- ${label}: X=${px}%, Y=${py}% -> x=${Math.round(x)}, y=${state.vbH}*${(py / 100).toFixed(3)}=${ry} -->`;
+        const rotNote = Math.round(rot) !== 0 ? `, rot=${Math.round(rot)}°` : '';
+        return `<!-- ${label}: X=${px}%, Y=${py}% -> x=${Math.round(x)}, y=${state.vbH}*${(py / 100).toFixed(3)}=${ry}${rotNote} -->`;
       }
 
       // ---- AI HTML / SVG Parser ----
@@ -499,6 +515,7 @@
               id: uid(), type: 'ellipse',
               cx: num(el.getAttribute('cx')), cy: num(el.getAttribute('cy')),
               rx: num(el.getAttribute('rx'), 20), ry: num(el.getAttribute('ry'), 20),
+              rot: parseRotateDeg(el.getAttribute('transform')),
               color: stroke && stroke !== 'none' ? stroke : (fill !== 'none' ? fill : '#ffea00'),
               strokeWidth: sw, dash,
               fillMode: (fill && fill !== 'none') ? 'translucent' : 'none'
@@ -570,9 +587,12 @@
 
       function createSvgElement(it) {
         if (it.type === 'ellipse') {
+          const cx = Math.round(it.cx);
+          const cy = Math.round(it.cy);
+          const rot = Math.round(it.rot || 0);
           const el = document.createElementNS(NS, 'ellipse');
-          el.setAttribute('cx', Math.round(it.cx));
-          el.setAttribute('cy', Math.round(it.cy));
+          el.setAttribute('cx', cx);
+          el.setAttribute('cy', cy);
           el.setAttribute('rx', Math.max(1, Math.round(it.rx)));
           el.setAttribute('ry', Math.max(1, Math.round(it.ry)));
           el.setAttribute('fill', it.fillMode === 'translucent' ? it.color : 'none');
@@ -580,6 +600,7 @@
           el.setAttribute('stroke', it.color);
           el.setAttribute('stroke-width', it.strokeWidth);
           if (it.dash && it.dash !== 'none') el.setAttribute('stroke-dasharray', it.dash);
+          if (rot !== 0) el.setAttribute('transform', `rotate(${rot} ${cx} ${cy})`);
           return el;
         }
         if (it.type === 'circle') {
@@ -654,7 +675,9 @@
           const el = createSvgElement(it);
           if (!el) return;
           const tag = `[${idx + 1} ${it.type}]`;
-          if (it.type === 'ellipse' || it.type === 'circle') {
+          if (it.type === 'ellipse') {
+            lines.push(`    ${pctComment(tag, it.cx, it.cy, it.rot || 0)}`);
+          } else if (it.type === 'circle') {
             lines.push(`    ${pctComment(tag, it.cx, it.cy)}`);
           } else if (it.type === 'line' || it.type === 'rect') {
             lines.push(`    ${pctComment(tag, it.x1, it.y1)}`);
@@ -686,10 +709,10 @@ ${lines.join('\n')}
         if (!state.showOverlay) return;
         const it = selectedItem();
         if (!it) return;
-        const addHandle = (x, y, role) => {
+        const addHandle = (x, y, role, fillColor = '#ffffff', strokeColor = '#2563eb') => {
           const c = document.createElementNS(NS, 'circle');
           c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', 7);
-          c.setAttribute('fill', '#ffffff'); c.setAttribute('stroke', '#2563eb'); c.setAttribute('stroke-width', '2.5');
+          c.setAttribute('fill', fillColor); c.setAttribute('stroke', strokeColor); c.setAttribute('stroke-width', '2.5');
           c.setAttribute('class', 'handle');
           c.addEventListener('mousedown', (e) => {
             e.stopPropagation();
@@ -699,8 +722,22 @@ ${lines.join('\n')}
           handlesLayer.appendChild(c);
         };
         if (it.type === 'ellipse') {
-          addHandle(it.cx + it.rx, it.cy, 'rx');
-          addHandle(it.cx, it.cy + it.ry, 'ry');
+          const rot = it.rot || 0;
+          const pRx = rotPoint(it.cx + it.rx, it.cy, it.cx, it.cy, rot);
+          const pRy = rotPoint(it.cx, it.cy + it.ry, it.cx, it.cy, rot);
+          const pTop = rotPoint(it.cx, it.cy - it.ry, it.cx, it.cy, rot);
+          const pRot = rotPoint(it.cx, it.cy - it.ry - 28, it.cx, it.cy, rot);
+
+          const stem = document.createElementNS(NS, 'line');
+          stem.setAttribute('x1', pTop.x); stem.setAttribute('y1', pTop.y);
+          stem.setAttribute('x2', pRot.x); stem.setAttribute('y2', pRot.y);
+          stem.setAttribute('stroke', '#f59e0b'); stem.setAttribute('stroke-width', '2');
+          stem.setAttribute('stroke-dasharray', '3,3');
+          handlesLayer.appendChild(stem);
+
+          addHandle(pRx.x, pRx.y, 'rx');
+          addHandle(pRy.x, pRy.y, 'ry');
+          addHandle(pRot.x, pRot.y, 'rot', '#f59e0b', '#0f172a');
         } else if (it.type === 'circle') {
           addHandle(it.cx + it.r, it.cy, 'r');
         } else if (it.type === 'line' || it.type === 'rect') {
@@ -792,6 +829,7 @@ ${lines.join('\n')}
         if (it.strokeWidth !== undefined) $('strokeWidth').value = it.strokeWidth;
         $('dashStyle').value = it.dash || 'none';
         $('fillMode').value = it.fillMode || 'none';
+        $('rotAngle').value = it.type === 'ellipse' ? Math.round(it.rot || 0) : 0;
         if (it.type === 'text') {
           $('textContent').value = it.text || '';
           $('fontSize').value = it.fontSize || 15.5;
@@ -806,6 +844,9 @@ ${lines.join('\n')}
         it.strokeWidth = parseFloat($('strokeWidth').value) || 3.5;
         it.dash = $('dashStyle').value.trim() || 'none';
         it.fillMode = $('fillMode').value;
+        if (it.type === 'ellipse') {
+          it.rot = parseFloat($('rotAngle').value) || 0;
+        }
         if (it.type === 'text') {
           it.text = $('textContent').value;
           it.fontSize = parseFloat($('fontSize').value) || 15.5;
@@ -817,10 +858,11 @@ ${lines.join('\n')}
       // ---- Events ----
       $('parseBtn').addEventListener('click', () => importHtmlOrSvg($('importInput').value));
       $('clearAllBtn').addEventListener('click', () => {
-        if (!state.items.length) return;
-        snapshot();
+        if (state.items.length) snapshot();
         state.items = [];
         state.selectedId = null;
+        $('importInput').value = '';
+        $('importStatus').textContent = '全消去しました。';
         render();
       });
       toggleOverlayBtn.addEventListener('click', toggleOverlay);
@@ -840,7 +882,7 @@ ${lines.join('\n')}
         $('colorPicker').value = sw.dataset.color;
         applyStyle();
       }));
-      ['colorHex', 'strokeWidth', 'dashStyle', 'fillMode', 'textContent', 'fontSize', 'textAnchor', 'imgFilename']
+      ['colorHex', 'strokeWidth', 'dashStyle', 'fillMode', 'rotAngle', 'textContent', 'fontSize', 'textAnchor', 'imgFilename']
         .forEach((id) => $(id).addEventListener('input', applyStyle));
 
       $('vbHInput').addEventListener('change', () => {
@@ -942,9 +984,17 @@ ${lines.join('\n')}
           }
           render();
         } else if (d.mode === 'handle') {
-          if (d.role === 'rx') it.rx = Math.max(4, Math.abs(pt.x - it.cx));
-          else if (d.role === 'ry') it.ry = Math.max(4, Math.abs(pt.y - it.cy));
-          else if (d.role === 'r') it.r = Math.max(4, Math.hypot(pt.x - it.cx, pt.y - it.cy));
+          if (d.role === 'rx' && it.type === 'ellipse') {
+            const local = rotPoint(pt.x, pt.y, it.cx, it.cy, -(it.rot || 0));
+            it.rx = Math.max(4, Math.abs(local.x - it.cx));
+          } else if (d.role === 'ry' && it.type === 'ellipse') {
+            const local = rotPoint(pt.x, pt.y, it.cx, it.cy, -(it.rot || 0));
+            it.ry = Math.max(4, Math.abs(local.y - it.cy));
+          } else if (d.role === 'rot' && it.type === 'ellipse') {
+            const deg = (Math.atan2(pt.y - it.cy, pt.x - it.cx) * 180) / Math.PI + 90;
+            it.rot = Math.round(((deg + 180) % 360) - 180);
+            $('rotAngle').value = it.rot;
+          } else if (d.role === 'r') it.r = Math.max(4, Math.hypot(pt.x - it.cx, pt.y - it.cy));
           else if (d.role === 'p1') { it.x1 = pt.x; it.y1 = pt.y; }
           else if (d.role === 'p2') { it.x2 = pt.x; it.y2 = pt.y; }
           else if (d.role === 'textPos') { it.x = pt.x; it.y = pt.y; }
@@ -969,7 +1019,7 @@ ${lines.join('\n')}
           newItem = { id: uid(), type: state.tool, x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, color, strokeWidth: sw, dash, fillMode };
           state.dragInfo = { mode: 'handle', itemId: newItem.id, role: 'p2' };
         } else if (state.tool === 'ellipse') {
-          newItem = { id: uid(), type: 'ellipse', cx: pt.x, cy: pt.y, rx: 30, ry: 25, color, strokeWidth: sw, dash, fillMode };
+          newItem = { id: uid(), type: 'ellipse', cx: pt.x, cy: pt.y, rx: 30, ry: 25, rot: 0, color, strokeWidth: sw, dash, fillMode };
           state.dragInfo = { mode: 'handle', itemId: newItem.id, role: 'rx' };
         } else if (state.tool === 'circle') {
           newItem = { id: uid(), type: 'circle', cx: pt.x, cy: pt.y, r: 24, color, strokeWidth: sw, dash, fillMode };
