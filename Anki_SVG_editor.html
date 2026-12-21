@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Anki専用 JPG × SVG Overlay Editor (Import・回転・コピペ・スクショ対応)</title>
+  <title>Anki専用 JPG × SVG Overlay Editor (矢印・角丸四角対応)</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -25,6 +25,39 @@
       align-items: center;
       gap: 10px;
       font-size: 13px;
+    }
+    .sub-bar {
+      background: #162032;
+      border-bottom: 1px solid #334155;
+      padding: 6px 14px;
+      display: none;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 12px;
+      color: #e2e8f0;
+    }
+    .sub-bar.visible { display: flex; }
+    .sub-bar-label {
+      font-weight: 700;
+      color: #38bdf8;
+      margin-right: 4px;
+    }
+    .preset-btn {
+      padding: 3px 9px;
+      font-size: 11.5px;
+      background: #0f172a;
+      border: 1px solid #475569;
+      color: #e2e8f0;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .preset-btn:hover { background: #334155; }
+    .preset-btn.active {
+      background: #2563eb;
+      border-color: #3b82f6;
+      color: #fff;
+      font-weight: 600;
     }
     .brand { font-weight: 700; color: #f8fafc; margin-right: 4px; }
     .tool-group {
@@ -251,10 +284,12 @@
 
     <div class="tool-group" id="toolGroup">
       <button type="button" data-tool="select" class="active">選択・移動</button>
-      <button type="button" data-tool="line">線 (Line)</button>
+      <button type="button" data-tool="line">線</button>
+      <button type="button" data-tool="arrow">矢印</button>
       <button type="button" data-tool="ellipse">楕円</button>
       <button type="button" data-tool="circle">円</button>
       <button type="button" data-tool="rect">四角</button>
+      <button type="button" data-tool="roundedRect">角丸四角</button>
       <button type="button" data-tool="text">テキスト</button>
     </div>
 
@@ -285,6 +320,28 @@
 
     <span class="coord-badge" id="coordBadge">x: 0, y: 0 (0%, 0%)</span>
   </header>
+
+  <!-- コンテキスト・サブバー（矢印 / 角丸四角がアクティブ・選択中のとき表示） -->
+  <div class="sub-bar" id="subBar">
+    <div id="subArrowGroup" style="display:none; align-items:center; gap:6px;">
+      <span class="sub-bar-label">➔ 矢印設定</span>
+      <span>矢頭サイズ:</span>
+      <button type="button" class="preset-btn arrow-preset" data-val="10">小 (10)</button>
+      <button type="button" class="preset-btn arrow-preset" data-val="16">中 (16)</button>
+      <button type="button" class="preset-btn arrow-preset" data-val="24">大 (24)</button>
+      <input type="number" id="subArrowSize" value="16" min="6" max="60" step="1" style="width:64px;" />
+      <span class="hint">（※Anki競合防止のため <code>&lt;defs&gt;</code> なしの <code>&lt;line&gt;+&lt;polygon&gt;</code> で出力）</span>
+    </div>
+    <div id="subRectGroup" style="display:none; align-items:center; gap:6px;">
+      <span class="sub-bar-label">▢ 角丸設定</span>
+      <span>角の半径 (rx):</span>
+      <button type="button" class="preset-btn radius-preset" data-val="0">なし (0)</button>
+      <button type="button" class="preset-btn radius-preset" data-val="6">小 (6)</button>
+      <button type="button" class="preset-btn radius-preset" data-val="12">中 (12)</button>
+      <button type="button" class="preset-btn radius-preset" data-val="24">大 (24)</button>
+      <input type="number" id="subCornerRadius" value="12" min="0" max="150" step="1" style="width:64px;" />
+    </div>
+  </div>
 
   <div class="main">
     <div class="workspace" id="workspace">
@@ -390,6 +447,8 @@
         zoom: 0.8,
         imgSrc: '',
         showOverlay: true,
+        defaultArrowSize: 16,
+        defaultCornerRadius: 12,
         items: [],
         selectedId: null,
         clipboardItem: null,
@@ -408,6 +467,11 @@
       const coordBadge = $('coordBadge');
       const toggleOverlayBtn = $('toggleOverlayBtn');
       const screenshotBtn = $('screenshotBtn');
+      const subBar = $('subBar');
+      const subArrowGroup = $('subArrowGroup');
+      const subRectGroup = $('subRectGroup');
+      const subArrowSize = $('subArrowSize');
+      const subCornerRadius = $('subCornerRadius');
 
       const uid = () => 'el_' + Math.random().toString(36).slice(2, 9);
       const num = (v, fallback = 0) => {
@@ -429,7 +493,7 @@
         if (it.type === 'ellipse' || it.type === 'circle') {
           it.cx = Math.round((it.cx || 0) + dx);
           it.cy = Math.round((it.cy || 0) + dy);
-        } else if (it.type === 'rect' || it.type === 'line') {
+        } else if (it.type === 'rect' || it.type === 'line' || it.type === 'arrow') {
           it.x1 = Math.round((it.x1 || 0) + dx);
           it.y1 = Math.round((it.y1 || 0) + dy);
           it.x2 = Math.round((it.x2 || 0) + dx);
@@ -586,12 +650,34 @@
         return out;
       }
 
-      function pctComment(label, x, y, rot = 0) {
+      function pctComment(label, x, y, extra = '') {
         const px = ((x / state.vbW) * 100).toFixed(1);
         const py = ((y / state.vbH) * 100).toFixed(1);
         const ry = Math.round((py / 100) * state.vbH);
-        const rotNote = Math.round(rot) !== 0 ? `, rot=${Math.round(rot)}°` : '';
-        return `<!-- ${label}: X=${px}%, Y=${py}% -> x=${Math.round(x)}, y=${state.vbH}*${(py / 100).toFixed(3)}=${ry}${rotNote} -->`;
+        const ex = extra ? `, ${extra}` : '';
+        return `<!-- ${label}: X=${px}%, Y=${py}% -> x=${Math.round(x)}, y=${state.vbH}*${(py / 100).toFixed(3)}=${ry}${ex} -->`;
+      }
+
+      function updateSubBar() {
+        const sel = selectedItem();
+        const showArrow = state.tool === 'arrow' || (sel && sel.type === 'arrow');
+        const showRect = state.tool === 'roundedRect' || (sel && sel.type === 'rect');
+
+        subArrowGroup.style.display = showArrow ? 'inline-flex' : 'none';
+        subRectGroup.style.display = showRect ? 'inline-flex' : 'none';
+        subBar.classList.toggle('visible', showArrow || showRect);
+
+        const curA = (sel && sel.type === 'arrow') ? (sel.arrowSize || 16) : state.defaultArrowSize;
+        subArrowSize.value = curA;
+        document.querySelectorAll('.arrow-preset').forEach((b) => {
+          b.classList.toggle('active', Number(b.dataset.val) === Math.round(curA));
+        });
+
+        const curR = (sel && sel.type === 'rect') ? (sel.rx || 0) : state.defaultCornerRadius;
+        subCornerRadius.value = curR;
+        document.querySelectorAll('.radius-preset').forEach((b) => {
+          b.classList.toggle('active', Number(b.dataset.val) === Math.round(curR));
+        });
       }
 
       // ---- AI HTML / SVG Parser ----
@@ -625,8 +711,33 @@
         }
 
         const parsed = [];
+        const skipLineEls = new Set();
+
+        // First detect <g data-type="arrow"> groups exported by this tool
+        svg.querySelectorAll('g[data-type="arrow"]').forEach((gEl) => {
+          const lEl = gEl.querySelector('line');
+          if (!lEl) return;
+          skipLineEls.add(lEl);
+          const st = parseInlineStyle(lEl.getAttribute('style') || '');
+          const stroke = lEl.getAttribute('stroke') || st['stroke'] || '#ffea00';
+          const dash = lEl.getAttribute('stroke-dasharray') || st['stroke-dasharray'] || 'none';
+          const sw = num(lEl.getAttribute('stroke-width') || st['stroke-width'], 3.5);
+          const tx2 = gEl.getAttribute('data-x2');
+          const ty2 = gEl.getAttribute('data-y2');
+          const aSize = num(gEl.getAttribute('data-arrow-size'), 16);
+          parsed.push({
+            id: uid(), type: 'arrow',
+            x1: num(lEl.getAttribute('x1')), y1: num(lEl.getAttribute('y1')),
+            x2: tx2 !== null ? num(tx2) : num(lEl.getAttribute('x2')),
+            y2: ty2 !== null ? num(ty2) : num(lEl.getAttribute('y2')),
+            arrowSize: aSize,
+            color: stroke, strokeWidth: sw, dash, fillMode: 'none'
+          });
+        });
+
         const nodes = svg.querySelectorAll('ellipse, circle, rect, line, text, path');
         nodes.forEach((el) => {
+          if (el.tagName.toLowerCase() === 'line' && skipLineEls.has(el)) return;
           const tag = el.tagName.toLowerCase();
           const st = parseInlineStyle(el.getAttribute('style') || '');
           const stroke = el.getAttribute('stroke') || st['stroke'] || '';
@@ -656,9 +767,11 @@
           } else if (tag === 'rect') {
             const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
             const w = num(el.getAttribute('width'), 40), h = num(el.getAttribute('height'), 30);
+            const rx = num(el.getAttribute('rx') || el.getAttribute('ry'), 0);
             parsed.push({
               id: uid(), type: 'rect',
               x1: x, y1: y, x2: x + w, y2: y + h,
+              rx: Math.max(0, Math.round(rx)),
               color: stroke && stroke !== 'none' ? stroke : (fill !== 'none' ? fill : '#ffea00'),
               strokeWidth: sw, dash,
               fillMode: (fill && fill !== 'none') ? 'translucent' : 'none'
@@ -741,10 +854,17 @@
         }
         if (it.type === 'rect') {
           const el = document.createElementNS(NS, 'rect');
+          const w = Math.max(1, Math.round(Math.abs(it.x2 - it.x1)));
+          const h = Math.max(1, Math.round(Math.abs(it.y2 - it.y1)));
+          const rx = Math.max(0, Math.min(Math.round(it.rx || 0), Math.floor(Math.min(w, h) / 2)));
           el.setAttribute('x', Math.round(Math.min(it.x1, it.x2)));
           el.setAttribute('y', Math.round(Math.min(it.y1, it.y2)));
-          el.setAttribute('width', Math.max(1, Math.round(Math.abs(it.x2 - it.x1))));
-          el.setAttribute('height', Math.max(1, Math.round(Math.abs(it.y2 - it.y1))));
+          el.setAttribute('width', w);
+          el.setAttribute('height', h);
+          if (rx > 0) {
+            el.setAttribute('rx', rx);
+            el.setAttribute('ry', rx);
+          }
           el.setAttribute('fill', it.fillMode === 'translucent' ? it.color : 'none');
           if (it.fillMode === 'translucent') el.setAttribute('fill-opacity', '0.2');
           el.setAttribute('stroke', it.color);
@@ -762,6 +882,53 @@
           el.setAttribute('stroke-width', it.strokeWidth);
           if (it.dash && it.dash !== 'none') el.setAttribute('stroke-dasharray', it.dash);
           return el;
+        }
+        if (it.type === 'arrow') {
+          const x1 = Math.round(it.x1), y1 = Math.round(it.y1);
+          const x2 = Math.round(it.x2), y2 = Math.round(it.y2);
+          const size = Math.max(6, Math.round(it.arrowSize || 16));
+          const dx = x2 - x1, dy = y2 - y1;
+          const len = Math.hypot(dx, dy);
+          const angle = Math.atan2(dy, dx);
+          const ux = len > 0 ? dx / len : 1;
+          const uy = len > 0 ? dy / len : 0;
+
+          // Pull line end back slightly so thick stroke never pokes past the arrowhead tip
+          const pullBack = len > size * 0.9 ? size * 0.72 : 0;
+          const lx2 = Math.round(x2 - ux * pullBack);
+          const ly2 = Math.round(y2 - uy * pullBack);
+
+          const halfW = size * 0.52;
+          const baseX = x2 - size * Math.cos(angle);
+          const baseY = y2 - size * Math.sin(angle);
+          const px1 = Math.round(baseX + halfW * Math.sin(angle));
+          const py1 = Math.round(baseY - halfW * Math.cos(angle));
+          const px2 = Math.round(baseX - halfW * Math.sin(angle));
+          const py2 = Math.round(baseY + halfW * Math.cos(angle));
+
+          const g = document.createElementNS(NS, 'g');
+          g.setAttribute('data-type', 'arrow');
+          g.setAttribute('data-x2', x2);
+          g.setAttribute('data-y2', y2);
+          g.setAttribute('data-arrow-size', size);
+
+          const line = document.createElementNS(NS, 'line');
+          line.setAttribute('x1', x1);
+          line.setAttribute('y1', y1);
+          line.setAttribute('x2', lx2);
+          line.setAttribute('y2', ly2);
+          line.setAttribute('stroke', it.color);
+          line.setAttribute('stroke-width', it.strokeWidth);
+          line.setAttribute('stroke-linecap', 'round');
+          if (it.dash && it.dash !== 'none') line.setAttribute('stroke-dasharray', it.dash);
+          g.appendChild(line);
+
+          const head = document.createElementNS(NS, 'polygon');
+          head.setAttribute('points', `${x2},${y2} ${px1},${py1} ${px2},${py2}`);
+          head.setAttribute('fill', it.color);
+          g.appendChild(head);
+
+          return g;
         }
         if (it.type === 'text') {
           const el = document.createElementNS(NS, 'text');
@@ -800,11 +967,17 @@
           if (!el) return;
           const tag = `[${idx + 1} ${it.type}]`;
           if (it.type === 'ellipse') {
-            lines.push(`    ${pctComment(tag, it.cx, it.cy, it.rot || 0)}`);
+            const rotNote = Math.round(it.rot || 0) !== 0 ? `rot=${Math.round(it.rot)}°` : '';
+            lines.push(`    ${pctComment(tag, it.cx, it.cy, rotNote)}`);
           } else if (it.type === 'circle') {
             lines.push(`    ${pctComment(tag, it.cx, it.cy)}`);
-          } else if (it.type === 'line' || it.type === 'rect') {
+          } else if (it.type === 'line') {
             lines.push(`    ${pctComment(tag, it.x1, it.y1)}`);
+          } else if (it.type === 'arrow') {
+            lines.push(`    ${pctComment(tag, it.x2, it.y2, `arrowSize=${Math.round(it.arrowSize || 16)}`)}`);
+          } else if (it.type === 'rect') {
+            const rxNote = (it.rx || 0) > 0 ? `rx=${Math.round(it.rx)}` : '';
+            lines.push(`    ${pctComment(tag, it.x1, it.y1, rxNote)}`);
           } else if (it.type === 'text') {
             lines.push(`    ${pctComment(tag, it.x, it.y)}`);
           }
@@ -864,9 +1037,9 @@ ${lines.join('\n')}
           addHandle(pRot.x, pRot.y, 'rot', '#f59e0b', '#0f172a');
         } else if (it.type === 'circle') {
           addHandle(it.cx + it.r, it.cy, 'r');
-        } else if (it.type === 'line' || it.type === 'rect') {
+        } else if (it.type === 'line' || it.type === 'arrow' || it.type === 'rect') {
           addHandle(it.x1, it.y1, 'p1');
-          addHandle(it.x2, it.y2, 'p2');
+          addHandle(it.x2, it.y2, 'p2', it.type === 'arrow' ? '#facc15' : '#ffffff', '#2563eb');
         } else if (it.type === 'text') {
           addHandle(it.x, it.y, 'textPos');
         }
@@ -883,7 +1056,8 @@ ${lines.join('\n')}
           dot.className = 'layer-dot';
           dot.style.background = it.color || '#ffea00';
           const lbl = document.createElement('span');
-          lbl.textContent = it.type === 'text' ? `${idx + 1}. TEXT: ${it.text}` : `${idx + 1}. ${it.type.toUpperCase()}`;
+          const typeLabel = (it.type === 'rect' && (it.rx || 0) > 0) ? 'ROUNDED RECT' : it.type.toUpperCase();
+          lbl.textContent = it.type === 'text' ? `${idx + 1}. TEXT: ${it.text}` : `${idx + 1}. ${typeLabel}`;
           div.appendChild(dot);
           div.appendChild(lbl);
           div.addEventListener('click', () => {
@@ -940,6 +1114,7 @@ ${lines.join('\n')}
           shapesLayer.appendChild(el);
         });
 
+        updateSubBar();
         renderHandles();
         renderLayers();
         $('codeOut').value = generateAnkiHtml();
@@ -979,6 +1154,28 @@ ${lines.join('\n')}
         render();
       }
 
+      function setArrowSize(val) {
+        const v = Math.max(6, Math.min(60, Math.round(num(val, 16))));
+        state.defaultArrowSize = v;
+        const sel = selectedItem();
+        if (sel && sel.type === 'arrow') {
+          snapshot();
+          sel.arrowSize = v;
+        }
+        render();
+      }
+
+      function setCornerRadius(val) {
+        const v = Math.max(0, Math.min(150, Math.round(num(val, 12))));
+        state.defaultCornerRadius = v;
+        const sel = selectedItem();
+        if (sel && sel.type === 'rect') {
+          snapshot();
+          sel.rx = v;
+        }
+        render();
+      }
+
       // ---- Events ----
       $('parseBtn').addEventListener('click', () => importHtmlOrSvg($('importInput').value));
       $('clearAllBtn').addEventListener('click', () => {
@@ -1000,6 +1197,16 @@ ${lines.join('\n')}
           render();
         });
       });
+
+      document.querySelectorAll('.arrow-preset').forEach((b) => {
+        b.addEventListener('click', () => setArrowSize(b.dataset.val));
+      });
+      subArrowSize.addEventListener('input', (e) => setArrowSize(e.target.value));
+
+      document.querySelectorAll('.radius-preset').forEach((b) => {
+        b.addEventListener('click', () => setCornerRadius(b.dataset.val));
+      });
+      subCornerRadius.addEventListener('input', (e) => setCornerRadius(e.target.value));
 
       $('colorPicker').addEventListener('input', (e) => { $('colorHex').value = e.target.value; applyStyle(); });
       document.querySelectorAll('.swatch').forEach((sw) => sw.addEventListener('click', () => {
@@ -1103,7 +1310,7 @@ ${lines.join('\n')}
           }
           if (it.type === 'ellipse' || it.type === 'circle') {
             it.cx = d.origItem.cx + dx; it.cy = d.origItem.cy + dy;
-          } else if (it.type === 'rect' || it.type === 'line') {
+          } else if (it.type === 'rect' || it.type === 'line' || it.type === 'arrow') {
             it.x1 = d.origItem.x1 + dx; it.y1 = d.origItem.y1 + dy;
             it.x2 = d.origItem.x2 + dx; it.y2 = d.origItem.y2 + dy;
           } else if (it.type === 'text') {
@@ -1128,7 +1335,7 @@ ${lines.join('\n')}
           } else if (d.role === 'r') {
             it.r = Math.max(4, Math.hypot(pt.x - it.cx, pt.y - it.cy));
           } else if (d.role === 'p1') {
-            if (it.type === 'line' && e.shiftKey) {
+            if ((it.type === 'line' || it.type === 'arrow') && e.shiftKey) {
               const dx = pt.x - it.x2, dy = pt.y - it.y2;
               if (Math.abs(dx) >= Math.abs(dy)) { it.x1 = pt.x; it.y1 = it.y2; }
               else { it.x1 = it.x2; it.y1 = pt.y; }
@@ -1136,7 +1343,7 @@ ${lines.join('\n')}
               it.x1 = pt.x; it.y1 = pt.y;
             }
           } else if (d.role === 'p2') {
-            if (it.type === 'line' && e.shiftKey) {
+            if ((it.type === 'line' || it.type === 'arrow') && e.shiftKey) {
               const dx = pt.x - it.x1, dy = pt.y - it.y1;
               if (Math.abs(dx) >= Math.abs(dy)) { it.x2 = pt.x; it.y2 = it.y1; }
               else { it.x2 = it.x1; it.y2 = pt.y; }
@@ -1163,8 +1370,17 @@ ${lines.join('\n')}
         const fillMode = $('fillMode').value;
 
         let newItem = null;
-        if (state.tool === 'line' || state.tool === 'rect') {
-          newItem = { id: uid(), type: state.tool, x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, color, strokeWidth: sw, dash, fillMode };
+        if (state.tool === 'line') {
+          newItem = { id: uid(), type: 'line', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, color, strokeWidth: sw, dash, fillMode };
+          state.dragInfo = { mode: 'handle', itemId: newItem.id, role: 'p2' };
+        } else if (state.tool === 'arrow') {
+          newItem = { id: uid(), type: 'arrow', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, arrowSize: state.defaultArrowSize, color, strokeWidth: sw, dash, fillMode };
+          state.dragInfo = { mode: 'handle', itemId: newItem.id, role: 'p2' };
+        } else if (state.tool === 'rect') {
+          newItem = { id: uid(), type: 'rect', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, rx: 0, color, strokeWidth: sw, dash, fillMode };
+          state.dragInfo = { mode: 'handle', itemId: newItem.id, role: 'p2' };
+        } else if (state.tool === 'roundedRect') {
+          newItem = { id: uid(), type: 'rect', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, rx: state.defaultCornerRadius, color, strokeWidth: sw, dash, fillMode };
           state.dragInfo = { mode: 'handle', itemId: newItem.id, role: 'p2' };
         } else if (state.tool === 'ellipse') {
           newItem = { id: uid(), type: 'ellipse', cx: pt.x, cy: pt.y, rx: 30, ry: 25, rot: 0, color, strokeWidth: sw, dash, fillMode };
