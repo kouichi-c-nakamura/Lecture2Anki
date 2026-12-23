@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Anki専用 JPG × SVG Overlay Editor (矢印・角丸四角対応)</title>
+  <title>Anki専用 JPG × SVG Overlay Editor (Cloze・矢印・角丸・回転対応)</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -29,20 +29,27 @@
     .sub-bar {
       background: #162032;
       border-bottom: 1px solid #334155;
-      padding: 6px 14px;
-      display: none;
+      padding: 0 14px;
+      height: 38px;            /* Always reserve this vertical space */
+      display: flex;           /* Never remove from document flow */
       align-items: center;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;       /* Prevent wrapping onto a 2nd line */
+      overflow-x: auto;
+      white-space: nowrap;
       gap: 12px;
       font-size: 12px;
       color: #e2e8f0;
+      visibility: hidden;      /* Hide contents when inactive without collapsing height */
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.12s ease;
     }
-    .sub-bar.visible { display: flex; }
-    .sub-bar-label {
-      font-weight: 700;
-      color: #38bdf8;
-      margin-right: 4px;
+    .sub-bar.visible {
+      visibility: visible;
+      opacity: 1;
+      pointer-events: auto;
     }
+    .sub-bar-label { font-weight: 700; color: #38bdf8; margin-right: 4px; }
     .preset-btn {
       padding: 3px 9px;
       font-size: 11.5px;
@@ -168,14 +175,8 @@
       background: rgba(30, 58, 138, 0.35);
       color: #f8fafc;
     }
-    .drop-zone-icon {
-      font-size: 36px;
-      line-height: 1;
-    }
-    .drop-zone-sub {
-      font-size: 12px;
-      color: #94a3b8;
-    }
+    .drop-zone-icon { font-size: 36px; line-height: 1; }
+    .drop-zone-sub { font-size: 12px; color: #94a3b8; }
     .stage-wrap svg.overlay-svg {
       position: absolute;
       inset: 0;
@@ -222,6 +223,18 @@
       flex: 1;
       min-width: 0;
     }
+    .vb-fix-bar {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      padding: 7px 8px;
+      border-radius: 6px;
+      background: rgba(202, 138, 4, 0.16);
+      border: 1px solid #eab308;
+      color: #fef08a;
+      font-size: 11px;
+    }
+    .vb-fix-bar.visible { display: flex; }
     .layer-list {
       max-height: 150px;
       overflow-y: auto;
@@ -244,6 +257,15 @@
     }
     .layer-item.selected { border-color: #3b82f6; background: #172554; }
     .layer-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; border: 1px solid rgba(255,255,255,0.4); }
+    .cloze-badge {
+      margin-left: auto;
+      font-size: 10px;
+      padding: 1px 4px;
+      border-radius: 3px;
+      background: #fef08a;
+      color: #0f172a;
+      font-weight: 700;
+    }
     textarea.code-in {
       width: 100%; min-height: 95px; resize: vertical;
       background: #020617; color: #fde68a; border: 1px solid #334155;
@@ -306,6 +328,7 @@
     <div class="tool-group">
       <input type="color" id="colorPicker" value="#ffea00" />
       <button type="button" class="swatch" data-color="#ffea00" style="background:#ffea00;"></button>
+      <button type="button" class="swatch" data-color="#fef08a" style="background:#fef08a;" title="Cloze黄"></button>
       <button type="button" class="swatch" data-color="#00e5ff" style="background:#00e5ff;"></button>
       <button type="button" class="swatch" data-color="#ff4081" style="background:#ff4081;"></button>
       <button type="button" class="swatch" data-color="#ff6e40" style="background:#ff6e40;"></button>
@@ -321,7 +344,6 @@
     <span class="coord-badge" id="coordBadge">x: 0, y: 0 (0%, 0%)</span>
   </header>
 
-  <!-- コンテキスト・サブバー（矢印 / 角丸四角がアクティブ・選択中のとき表示） -->
   <div class="sub-bar" id="subBar">
     <div id="subArrowGroup" style="display:none; align-items:center; gap:6px;">
       <span class="sub-bar-label">➔ 矢印設定</span>
@@ -336,6 +358,7 @@
       <span class="sub-bar-label">▢ 角丸設定</span>
       <span>角の半径 (rx):</span>
       <button type="button" class="preset-btn radius-preset" data-val="0">なし (0)</button>
+      <button type="button" class="preset-btn radius-preset" data-val="4">Cloze (4)</button>
       <button type="button" class="preset-btn radius-preset" data-val="6">小 (6)</button>
       <button type="button" class="preset-btn radius-preset" data-val="12">中 (12)</button>
       <button type="button" class="preset-btn radius-preset" data-val="24">大 (24)</button>
@@ -383,6 +406,13 @@
           <label>viewBox 高さ H</label>
           <input type="number" id="vbHInput" value="750" min="100" max="5000" />
         </div>
+        <div class="vb-fix-bar" id="vbFixBar">
+          <div id="vbFixMsg">⚠️ 実寸の H と現在の viewBox H が一致しません。</div>
+          <div class="row">
+            <button type="button" id="vbApplyOnlyBtn" style="flex:1;">Hだけ合わせる</button>
+            <button type="button" id="vbRescaleBtn" class="active" style="flex:1;">H + Y座標を比率補正</button>
+          </div>
+        </div>
       </div>
 
       <div class="panel">
@@ -398,9 +428,16 @@
           <input type="text" id="dashStyle" value="none" placeholder="none または 7,4" />
           <label>塗り</label>
           <select id="fillMode">
-            <option value="none">none</option>
-            <option value="translucent">半透明</option>
+            <option value="none">none (枠のみ)</option>
+            <option value="translucent">半透明 (0.2)</option>
+            <option value="solid">ベタ塗り (1.0)</option>
           </select>
+        </div>
+        <div class="row">
+          <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+            <input type="checkbox" id="isClozeChk" />
+            <span>Dynamic Cloze (クリック開閉)</span>
+          </label>
         </div>
         <div class="row">
           <label>回転 (°)</label>
@@ -444,6 +481,7 @@
         tool: 'select',
         vbW: 1000,
         vbH: 750,
+        trueH: null,
         zoom: 0.8,
         imgSrc: '',
         showOverlay: true,
@@ -472,6 +510,8 @@
       const subRectGroup = $('subRectGroup');
       const subArrowSize = $('subArrowSize');
       const subCornerRadius = $('subCornerRadius');
+      const vbFixBar = $('vbFixBar');
+      const vbFixMsg = $('vbFixMsg');
 
       const uid = () => 'el_' + Math.random().toString(36).slice(2, 9);
       const num = (v, fallback = 0) => {
@@ -526,6 +566,15 @@
         state.showOverlay = !state.showOverlay;
         state.dragInfo = null;
         render();
+      }
+
+      function updateVbFixBar() {
+        if (state.trueH && Math.abs(state.vbH - state.trueH) > 2) {
+          vbFixMsg.textContent = `⚠️ 画像実寸の H は ${state.trueH} ですが、現在の viewBox H は ${state.vbH} です。`;
+          vbFixBar.classList.add('visible');
+        } else {
+          vbFixBar.classList.remove('visible');
+        }
       }
 
       function copySelected() {
@@ -650,6 +699,13 @@
         return out;
       }
 
+      function inferFillMode(fillVal, fillOpacityVal, fallback = 'none') {
+        if (!fillVal || fillVal === 'none') return fallback;
+        const op = parseFloat(fillOpacityVal);
+        if (Number.isFinite(op) && op < 0.85) return 'translucent';
+        return 'solid';
+      }
+
       function pctComment(label, x, y, extra = '') {
         const px = ((x / state.vbW) * 100).toFixed(1);
         const py = ((y / state.vbH) * 100).toFixed(1);
@@ -713,7 +769,6 @@
         const parsed = [];
         const skipLineEls = new Set();
 
-        // First detect <g data-type="arrow"> groups exported by this tool
         svg.querySelectorAll('g[data-type="arrow"]').forEach((gEl) => {
           const lEl = gEl.querySelector('line');
           if (!lEl) return;
@@ -731,7 +786,7 @@
             x2: tx2 !== null ? num(tx2) : num(lEl.getAttribute('x2')),
             y2: ty2 !== null ? num(ty2) : num(lEl.getAttribute('y2')),
             arrowSize: aSize,
-            color: stroke, strokeWidth: sw, dash, fillMode: 'none'
+            color: stroke, strokeWidth: sw, dash, fillMode: 'none', isCloze: false
           });
         });
 
@@ -740,77 +795,79 @@
           if (el.tagName.toLowerCase() === 'line' && skipLineEls.has(el)) return;
           const tag = el.tagName.toLowerCase();
           const st = parseInlineStyle(el.getAttribute('style') || '');
-          const stroke = el.getAttribute('stroke') || st['stroke'] || '';
-          const fill = el.getAttribute('fill') || st['fill'] || 'none';
+          const isCloze = el.classList.contains('cloze-box') || el.hasAttribute('data-open');
+          const rawStroke = el.getAttribute('stroke') || st['stroke'] || '';
+          const rawFill = el.getAttribute('fill') || st['fill'] || '';
+          const rawFillOp = el.getAttribute('fill-opacity') || st['fill-opacity'] || '';
           const dash = el.getAttribute('stroke-dasharray') || st['stroke-dasharray'] || 'none';
-          const sw = num(el.getAttribute('stroke-width') || st['stroke-width'], 3.5);
+          const sw = num(el.getAttribute('stroke-width') || st['stroke-width'], isCloze ? 2 : 3.5);
 
           if (tag === 'ellipse') {
+            const fillMode = inferFillMode(rawFill, rawFillOp, isCloze ? 'solid' : 'none');
+            const color = isCloze && !rawFill ? '#fef08a' : (rawFill && rawFill !== 'none' && fillMode === 'solid' ? rawFill : (rawStroke && rawStroke !== 'none' ? rawStroke : '#ffea00'));
             parsed.push({
               id: uid(), type: 'ellipse',
               cx: num(el.getAttribute('cx')), cy: num(el.getAttribute('cy')),
               rx: num(el.getAttribute('rx'), 20), ry: num(el.getAttribute('ry'), 20),
               rot: parseRotateDeg(el.getAttribute('transform')),
-              color: stroke && stroke !== 'none' ? stroke : (fill !== 'none' ? fill : '#ffea00'),
-              strokeWidth: sw, dash,
-              fillMode: (fill && fill !== 'none') ? 'translucent' : 'none'
+              color, strokeColor: rawStroke || (isCloze ? '#eab308' : ''),
+              strokeWidth: sw, dash, fillMode, isCloze
             });
           } else if (tag === 'circle') {
+            const fillMode = inferFillMode(rawFill, rawFillOp, isCloze ? 'solid' : 'none');
+            const color = isCloze && !rawFill ? '#fef08a' : (rawFill && rawFill !== 'none' && fillMode === 'solid' ? rawFill : (rawStroke && rawStroke !== 'none' ? rawStroke : '#ffea00'));
             parsed.push({
               id: uid(), type: 'circle',
               cx: num(el.getAttribute('cx')), cy: num(el.getAttribute('cy')),
               r: num(el.getAttribute('r'), 16),
-              color: stroke && stroke !== 'none' ? stroke : (fill !== 'none' ? fill : '#ffea00'),
-              strokeWidth: sw, dash,
-              fillMode: (fill && fill !== 'none') ? 'translucent' : 'none'
+              color, strokeColor: rawStroke || (isCloze ? '#eab308' : ''),
+              strokeWidth: sw, dash, fillMode, isCloze
             });
           } else if (tag === 'rect') {
             const x = num(el.getAttribute('x')), y = num(el.getAttribute('y'));
             const w = num(el.getAttribute('width'), 40), h = num(el.getAttribute('height'), 30);
             const rx = num(el.getAttribute('rx') || el.getAttribute('ry'), 0);
+            const fillMode = inferFillMode(rawFill, rawFillOp, isCloze ? 'solid' : 'none');
+            const color = (isCloze && (!rawFill || rawFill === 'none'))
+              ? '#fef08a'
+              : (rawFill && rawFill !== 'none' ? rawFill : (rawStroke && rawStroke !== 'none' ? rawStroke : '#ffea00'));
             parsed.push({
               id: uid(), type: 'rect',
               x1: x, y1: y, x2: x + w, y2: y + h,
               rx: Math.max(0, Math.round(rx)),
-              color: stroke && stroke !== 'none' ? stroke : (fill !== 'none' ? fill : '#ffea00'),
-              strokeWidth: sw, dash,
-              fillMode: (fill && fill !== 'none') ? 'translucent' : 'none'
+              color,
+              strokeColor: (rawStroke && rawStroke !== 'none') ? rawStroke : (isCloze ? '#eab308' : ''),
+              strokeWidth: sw, dash, fillMode, isCloze
             });
           } else if (tag === 'line') {
             parsed.push({
               id: uid(), type: 'line',
               x1: num(el.getAttribute('x1')), y1: num(el.getAttribute('y1')),
               x2: num(el.getAttribute('x2')), y2: num(el.getAttribute('y2')),
-              color: stroke || '#ffea00',
-              strokeWidth: sw, dash, fillMode: 'none'
+              color: rawStroke || '#ffea00',
+              strokeWidth: sw, dash, fillMode: 'none', isCloze: false
             });
           } else if (tag === 'text') {
             const fs = num(el.getAttribute('font-size') || st['font-size'], 15.5);
             const fw = el.getAttribute('font-weight') || st['font-weight'] || '800';
             const anchor = el.getAttribute('text-anchor') || st['text-anchor'] || 'start';
-            const mergedStyle = Object.assign(
-              {},
-              parseInlineStyle(DEFAULT_TEXT_STYLE),
-              st
-            );
+            const mergedStyle = Object.assign({}, parseInlineStyle(DEFAULT_TEXT_STYLE), st);
             const mergedStyleStr = Object.entries(mergedStyle).map(([k, v]) => `${k}: ${v}`).join('; ') + ';';
             parsed.push({
               id: uid(), type: 'text',
               x: num(el.getAttribute('x')), y: num(el.getAttribute('y')),
               text: el.textContent || '',
-              color: fill && fill !== 'none' ? fill : '#ffea00',
-              fontSize: fs,
-              fontWeight: fw,
-              textAnchor: anchor,
-              rawStyle: mergedStyleStr
+              color: rawFill && rawFill !== 'none' ? rawFill : '#ffea00',
+              fontSize: fs, fontWeight: fw, textAnchor: anchor,
+              rawStyle: mergedStyleStr, isCloze: false
             });
           } else if (tag === 'path') {
             parsed.push({
               id: uid(), type: 'path',
               d: el.getAttribute('d') || '',
               tx: 0, ty: 0,
-              color: stroke || '#ffea00',
-              strokeWidth: sw, dash, fillMode: 'none'
+              color: rawStroke || '#ffea00',
+              strokeWidth: sw, dash, fillMode: 'none', isCloze: false
             });
           }
         });
@@ -818,11 +875,24 @@
         state.items = parsed;
         state.selectedId = null;
         state.showOverlay = true;
-        $('importStatus').textContent = `✅ ${parsed.length} 個の要素を読み込みました（ドラッグして調整できます）`;
+        const clozeCount = parsed.filter((it) => it.isCloze).length;
+        $('importStatus').textContent = clozeCount > 0
+          ? `✅ ${parsed.length} 個（うち Dynamic Cloze ${clozeCount} 個）を読み込みました`
+          : `✅ ${parsed.length} 個の要素を読み込みました（ドラッグして調整できます）`;
         render();
       }
 
+      function applyClozeAttrs(el, it) {
+        if (!it.isCloze) return;
+        el.setAttribute('class', 'cloze-box');
+        el.setAttribute('data-open', '0');
+        el.setAttribute('tabindex', '0');
+        el.setAttribute('style', 'cursor: pointer; pointer-events: all;');
+        el.setAttribute('onclick', "event.stopPropagation(); this.setAttribute('data-open', this.getAttribute('data-open')==='1'?'0':'1');");
+      }
+
       function createSvgElement(it) {
+        const strokeCol = (it.isCloze && it.strokeColor) ? it.strokeColor : it.color;
         if (it.type === 'ellipse') {
           const cx = Math.round(it.cx);
           const cy = Math.round(it.cy);
@@ -832,12 +902,14 @@
           el.setAttribute('cy', cy);
           el.setAttribute('rx', Math.max(1, Math.round(it.rx)));
           el.setAttribute('ry', Math.max(1, Math.round(it.ry)));
-          el.setAttribute('fill', it.fillMode === 'translucent' ? it.color : 'none');
+          el.setAttribute('fill', it.fillMode === 'none' ? 'none' : it.color);
           if (it.fillMode === 'translucent') el.setAttribute('fill-opacity', '0.2');
-          el.setAttribute('stroke', it.color);
+          else if (it.fillMode === 'solid') el.setAttribute('fill-opacity', '1');
+          el.setAttribute('stroke', strokeCol);
           el.setAttribute('stroke-width', it.strokeWidth);
           if (it.dash && it.dash !== 'none') el.setAttribute('stroke-dasharray', it.dash);
           if (rot !== 0) el.setAttribute('transform', `rotate(${rot} ${cx} ${cy})`);
+          applyClozeAttrs(el, it);
           return el;
         }
         if (it.type === 'circle') {
@@ -845,11 +917,13 @@
           el.setAttribute('cx', Math.round(it.cx));
           el.setAttribute('cy', Math.round(it.cy));
           el.setAttribute('r', Math.max(1, Math.round(it.r)));
-          el.setAttribute('fill', it.fillMode === 'translucent' ? it.color : 'none');
+          el.setAttribute('fill', it.fillMode === 'none' ? 'none' : it.color);
           if (it.fillMode === 'translucent') el.setAttribute('fill-opacity', '0.2');
-          el.setAttribute('stroke', it.color);
+          else if (it.fillMode === 'solid') el.setAttribute('fill-opacity', '1');
+          el.setAttribute('stroke', strokeCol);
           el.setAttribute('stroke-width', it.strokeWidth);
           if (it.dash && it.dash !== 'none') el.setAttribute('stroke-dasharray', it.dash);
+          applyClozeAttrs(el, it);
           return el;
         }
         if (it.type === 'rect') {
@@ -865,11 +939,13 @@
             el.setAttribute('rx', rx);
             el.setAttribute('ry', rx);
           }
-          el.setAttribute('fill', it.fillMode === 'translucent' ? it.color : 'none');
+          el.setAttribute('fill', it.fillMode === 'none' ? 'none' : it.color);
           if (it.fillMode === 'translucent') el.setAttribute('fill-opacity', '0.2');
-          el.setAttribute('stroke', it.color);
+          else if (it.fillMode === 'solid') el.setAttribute('fill-opacity', '1');
+          el.setAttribute('stroke', strokeCol);
           el.setAttribute('stroke-width', it.strokeWidth);
           if (it.dash && it.dash !== 'none') el.setAttribute('stroke-dasharray', it.dash);
+          applyClozeAttrs(el, it);
           return el;
         }
         if (it.type === 'line') {
@@ -893,7 +969,6 @@
           const ux = len > 0 ? dx / len : 1;
           const uy = len > 0 ? dy / len : 0;
 
-          // Pull line end back slightly so thick stroke never pokes past the arrowhead tip
           const pullBack = len > size * 0.9 ? size * 0.72 : 0;
           const lx2 = Math.round(x2 - ux * pullBack);
           const ly2 = Math.round(y2 - uy * pullBack);
@@ -961,11 +1036,12 @@
 
       function generateAnkiHtml() {
         const fname = $('imgFilename').value.trim() || 'image.jpg';
+        const hasCloze = state.items.some((it) => it.isCloze);
         const lines = [];
         state.items.forEach((it, idx) => {
           const el = createSvgElement(it);
           if (!el) return;
-          const tag = `[${idx + 1} ${it.type}]`;
+          const tag = `[${idx + 1} ${it.isCloze ? 'cloze-' : ''}${it.type}]`;
           if (it.type === 'ellipse') {
             const rotNote = Math.round(it.rot || 0) !== 0 ? `rot=${Math.round(it.rot)}°` : '';
             lines.push(`    ${pctComment(tag, it.cx, it.cy, rotNote)}`);
@@ -984,18 +1060,26 @@
           lines.push(`    ${el.outerHTML}`);
         });
 
+        const clozeStyleBlock = hasCloze ? `
+    .svg-overlay-wrap .cloze-box { cursor: pointer; pointer-events: all; outline: none; transition: fill-opacity 0.12s ease-in-out, stroke-opacity 0.12s ease-in-out; }
+    .svg-overlay-wrap .cloze-box:hover { fill: #fde047 !important; }
+    .svg-overlay-wrap .cloze-box[data-open="1"], .back-view .svg-overlay-wrap .cloze-box { fill-opacity: 0 !important; stroke-opacity: 0.25 !important; }` : '';
+
+        const masterBtn = hasCloze
+          ? `\n  <button class="svg-toggle-btn" onclick="const svg=this.parentElement.querySelector('svg'); const boxes=svg.querySelectorAll('.cloze-box'); const open=Array.from(boxes).some(b=>b.getAttribute('data-open')!=='1'); boxes.forEach(b=>b.setAttribute('data-open', open?'1':'0'));" style="position: absolute; top: 8px; right: 8px; z-index: 10; padding: 4px 10px; font-size: 12px; line-height: 1.2; font-family: monospace; background: rgba(0,0,0,0.75); color: #fff; border: 1px solid #888; border-radius: 4px; cursor: pointer;">\n    Toggle\n  </button>`
+          : `\n  <button class="svg-toggle-btn" onclick="const s=this.parentElement.querySelector('svg'); s.style.display=s.style.display==='none'?'block':'none';" style="position: absolute; top: 8px; right: 8px; z-index: 10; padding: 4px 10px; font-size: 12px; line-height: 1.2; font-family: monospace; background: rgba(0,0,0,0.75); color: #fff; border: 1px solid #888; border-radius: 4px; cursor: pointer;">\n    Toggle\n  </button>`;
+
+        const svgPointerEvents = hasCloze ? 'auto' : 'none';
+
         return `<!-- TargetViewBox: 0 0 ${state.vbW} ${state.vbH} (Anki reviewer.css対策: max-height: none !important) -->
 <div class="svg-overlay-wrap" style="position: relative; display: block; width: 100%; max-width: 850px; line-height: 0; font-size: 0; margin: 0 auto 16px auto;">
   <style>
     .svg-overlay-wrap .svg-toggle-btn { opacity: 0; transition: opacity 0.2s ease-in-out; }
     .svg-overlay-wrap:hover .svg-toggle-btn { opacity: 0.85; }
-    .svg-overlay-wrap .svg-toggle-btn:hover { opacity: 1 !important; }
+    .svg-overlay-wrap .svg-toggle-btn:hover { opacity: 1 !important; }${clozeStyleBlock}
   </style>
-  <img src="${fname}" style="width: 100% !important; height: auto !important; max-width: 100% !important; max-height: none !important; display: block; margin: 0; padding: 0;">
-  <button class="svg-toggle-btn" onclick="const s=this.parentElement.querySelector('svg'); s.style.display=s.style.display==='none'?'block':'none';" style="position: absolute; top: 8px; right: 8px; z-index: 10; padding: 4px 10px; font-size: 12px; line-height: 1.2; font-family: monospace; background: rgba(0,0,0,0.75); color: #fff; border: 1px solid #888; border-radius: 4px; cursor: pointer;">
-    Toggle
-  </button>
-  <svg viewBox="0 0 ${state.vbW} ${state.vbH}" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;">
+  <img src="${fname}" style="width: 100% !important; height: auto !important; max-width: 100% !important; max-height: none !important; display: block; margin: 0; padding: 0;">${masterBtn}
+  <svg viewBox="0 0 ${state.vbW} ${state.vbH}" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: ${svgPointerEvents};">
 ${lines.join('\n')}
   </svg>
 </div>`;
@@ -1060,6 +1144,12 @@ ${lines.join('\n')}
           lbl.textContent = it.type === 'text' ? `${idx + 1}. TEXT: ${it.text}` : `${idx + 1}. ${typeLabel}`;
           div.appendChild(dot);
           div.appendChild(lbl);
+          if (it.isCloze) {
+            const b = document.createElement('span');
+            b.className = 'cloze-badge';
+            b.textContent = 'CLOZE';
+            div.appendChild(b);
+          }
           div.addEventListener('click', () => {
             state.selectedId = it.id;
             syncInputsFromSelected();
@@ -1096,6 +1186,7 @@ ${lines.join('\n')}
         state.items.forEach((it) => {
           const el = createSvgElement(it);
           if (!el) return;
+          el.removeAttribute('onclick');
           el.style.cursor = state.tool === 'select' ? 'move' : 'crosshair';
           el.addEventListener('mousedown', (e) => {
             if (state.tool !== 'select' || !state.showOverlay) return;
@@ -1115,6 +1206,7 @@ ${lines.join('\n')}
         });
 
         updateSubBar();
+        updateVbFixBar();
         renderHandles();
         renderLayers();
         $('codeOut').value = generateAnkiHtml();
@@ -1128,6 +1220,7 @@ ${lines.join('\n')}
         if (it.strokeWidth !== undefined) $('strokeWidth').value = it.strokeWidth;
         $('dashStyle').value = it.dash || 'none';
         $('fillMode').value = it.fillMode || 'none';
+        $('isClozeChk').checked = Boolean(it.isCloze);
         $('rotAngle').value = it.type === 'ellipse' ? Math.round(it.rot || 0) : 0;
         if (it.type === 'text') {
           $('textContent').value = it.text || '';
@@ -1143,9 +1236,9 @@ ${lines.join('\n')}
         it.strokeWidth = parseFloat($('strokeWidth').value) || 3.5;
         it.dash = $('dashStyle').value.trim() || 'none';
         it.fillMode = $('fillMode').value;
-        if (it.type === 'ellipse') {
-          it.rot = parseFloat($('rotAngle').value) || 0;
-        }
+        it.isCloze = $('isClozeChk').checked;
+        if (it.isCloze && !it.strokeColor) it.strokeColor = '#eab308';
+        if (it.type === 'ellipse') it.rot = parseFloat($('rotAngle').value) || 0;
         if (it.type === 'text') {
           it.text = $('textContent').value;
           it.fontSize = parseFloat($('fontSize').value) || 15.5;
@@ -1189,6 +1282,28 @@ ${lines.join('\n')}
       toggleOverlayBtn.addEventListener('click', toggleOverlay);
       screenshotBtn.addEventListener('click', copyCompositeScreenshot);
 
+      $('vbApplyOnlyBtn').addEventListener('click', () => {
+        if (!state.trueH) return;
+        snapshot();
+        state.vbH = state.trueH;
+        $('vbHInput').value = state.vbH;
+        render();
+      });
+      $('vbRescaleBtn').addEventListener('click', () => {
+        if (!state.trueH || state.vbH <= 0) return;
+        snapshot();
+        const scale = state.trueH / state.vbH;
+        state.items.forEach((it) => {
+          if (it.type === 'ellipse') { it.cy *= scale; it.ry *= scale; }
+          else if (it.type === 'circle') { it.cy *= scale; }
+          else if (it.type === 'rect' || it.type === 'line' || it.type === 'arrow') { it.y1 *= scale; it.y2 *= scale; }
+          else if (it.type === 'text') { it.y *= scale; }
+        });
+        state.vbH = state.trueH;
+        $('vbHInput').value = state.vbH;
+        render();
+      });
+
       document.querySelectorAll('#toolGroup button').forEach((btn) => {
         btn.addEventListener('click', () => {
           state.tool = btn.dataset.tool;
@@ -1214,7 +1329,7 @@ ${lines.join('\n')}
         $('colorPicker').value = sw.dataset.color;
         applyStyle();
       }));
-      ['colorHex', 'strokeWidth', 'dashStyle', 'fillMode', 'rotAngle', 'textContent', 'fontSize', 'textAnchor', 'imgFilename']
+      ['colorHex', 'strokeWidth', 'dashStyle', 'fillMode', 'isClozeChk', 'rotAngle', 'textContent', 'fontSize', 'textAnchor', 'imgFilename']
         .forEach((id) => $(id).addEventListener('input', applyStyle));
 
       $('vbHInput').addEventListener('change', () => {
@@ -1254,11 +1369,10 @@ ${lines.join('\n')}
             state.imgSrc = ev.target.result;
             bgImage.src = state.imgSrc;
             const trueH = Math.round((1000 * img.naturalHeight) / Math.max(1, img.naturalWidth));
+            state.trueH = trueH;
             if (!state.items.length) {
               state.vbH = trueH;
               $('vbHInput').value = trueH;
-            } else if (Math.abs(state.vbH - trueH) > 2) {
-              $('importStatus').textContent = `⚠️ 画像実寸(${img.naturalWidth}×${img.naturalHeight})のHは ${trueH} ですが、現在のviewBox Hは ${state.vbH} です。`;
             }
             render();
           };
@@ -1368,25 +1482,26 @@ ${lines.join('\n')}
         const sw = parseFloat($('strokeWidth').value) || 3.5;
         const dash = $('dashStyle').value.trim() || 'none';
         const fillMode = $('fillMode').value;
+        const isCloze = $('isClozeChk').checked;
 
         let newItem = null;
         if (state.tool === 'line') {
-          newItem = { id: uid(), type: 'line', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, color, strokeWidth: sw, dash, fillMode };
+          newItem = { id: uid(), type: 'line', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, color, strokeWidth: sw, dash, fillMode, isCloze: false };
           state.dragInfo = { mode: 'handle', itemId: newItem.id, role: 'p2' };
         } else if (state.tool === 'arrow') {
-          newItem = { id: uid(), type: 'arrow', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, arrowSize: state.defaultArrowSize, color, strokeWidth: sw, dash, fillMode };
+          newItem = { id: uid(), type: 'arrow', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, arrowSize: state.defaultArrowSize, color, strokeWidth: sw, dash, fillMode, isCloze: false };
           state.dragInfo = { mode: 'handle', itemId: newItem.id, role: 'p2' };
         } else if (state.tool === 'rect') {
-          newItem = { id: uid(), type: 'rect', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, rx: 0, color, strokeWidth: sw, dash, fillMode };
+          newItem = { id: uid(), type: 'rect', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, rx: 0, color, strokeColor: isCloze ? '#eab308' : '', strokeWidth: sw, dash, fillMode, isCloze };
           state.dragInfo = { mode: 'handle', itemId: newItem.id, role: 'p2' };
         } else if (state.tool === 'roundedRect') {
-          newItem = { id: uid(), type: 'rect', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, rx: state.defaultCornerRadius, color, strokeWidth: sw, dash, fillMode };
+          newItem = { id: uid(), type: 'rect', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, rx: state.defaultCornerRadius, color, strokeColor: isCloze ? '#eab308' : '', strokeWidth: sw, dash, fillMode, isCloze };
           state.dragInfo = { mode: 'handle', itemId: newItem.id, role: 'p2' };
         } else if (state.tool === 'ellipse') {
-          newItem = { id: uid(), type: 'ellipse', cx: pt.x, cy: pt.y, rx: 30, ry: 25, rot: 0, color, strokeWidth: sw, dash, fillMode };
+          newItem = { id: uid(), type: 'ellipse', cx: pt.x, cy: pt.y, rx: 30, ry: 25, rot: 0, color, strokeColor: isCloze ? '#eab308' : '', strokeWidth: sw, dash, fillMode, isCloze };
           state.dragInfo = { mode: 'handle', itemId: newItem.id, role: 'rx' };
         } else if (state.tool === 'circle') {
-          newItem = { id: uid(), type: 'circle', cx: pt.x, cy: pt.y, r: 24, color, strokeWidth: sw, dash, fillMode };
+          newItem = { id: uid(), type: 'circle', cx: pt.x, cy: pt.y, r: 24, color, strokeColor: isCloze ? '#eab308' : '', strokeWidth: sw, dash, fillMode, isCloze };
           state.dragInfo = { mode: 'handle', itemId: newItem.id, role: 'r' };
         } else if (state.tool === 'text') {
           newItem = {
@@ -1394,7 +1509,7 @@ ${lines.join('\n')}
             text: $('textContent').value.trim() || 'Label',
             color, fontSize: parseFloat($('fontSize').value) || 15.5,
             fontWeight: '800', textAnchor: $('textAnchor').value || 'start',
-            rawStyle: DEFAULT_TEXT_STYLE
+            rawStyle: DEFAULT_TEXT_STYLE, isCloze: false
           };
         }
         if (newItem) {
